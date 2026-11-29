@@ -6,14 +6,16 @@
 #include <string.h>
 
 void s2_vgm_fm_init(void);
-void s2_vgm_fm_set_output_mask(unsigned mask);
+void s2_vgm_fm_set_audition_channels(unsigned mask);
+size_t s2_vgm_fm_peek_audition(int16_t *filtered, int16_t *raw, size_t samples);
 void s2_vgm_fm_advance(uint32_t cycles);
 void s2_vgm_fm_write(uint8_t port, uint8_t value);
 size_t s2_vgm_fm_render_pair(int16_t *filtered, int16_t *raw, size_t samples);
 size_t s2_vgm_fm_rb_save(void *out, size_t size);
 int s2_vgm_fm_rb_load(const void *data, size_t size);
 void s2_vgm_psg_init(void);
-void s2_vgm_psg_set_output_mask(unsigned mask);
+void s2_vgm_psg_set_audition_channels(unsigned mask);
+size_t s2_vgm_psg_peek_audition(int16_t *filtered, int16_t *raw, size_t samples);
 void s2_vgm_psg_advance(uint32_t cycles);
 void s2_vgm_psg_write(uint8_t value);
 size_t s2_vgm_psg_render_pair(int16_t *filtered, int16_t *raw, size_t samples);
@@ -244,6 +246,9 @@ static void dispatch(const S2Vgm *track)
     }
 }
 
+/* The full chip output is drained after the selected channels are copied. */
+static int16_t drain_fm[FM_SAMPLES*2],drain_psg[PSG_SAMPLES];
+
 void s2_vgm_frame(const S2Vgm *track,unsigned mask)
 {
     uint64_t start=current.master,target=start+TICK;
@@ -255,8 +260,8 @@ void s2_vgm_frame(const S2Vgm *track,unsigned mask)
     memcpy(frame.raw_fm,current.raw_fm,sizeof current.raw_fm);
     frame.psg[0]=current.psg;
     frame.raw_psg[0]=current.raw_psg;
-    s2_vgm_fm_set_output_mask(mask&127);
-    s2_vgm_psg_set_output_mask(mask>>7);
+    s2_vgm_fm_set_audition_channels(mask&127);
+    s2_vgm_psg_set_audition_channels((mask>>7)&15);
     if(!current.cursor)current.cursor=track->start;
     while(current.active) {
         uint64_t step=current.next_sample*MASTER_RATE/VGM_RATE;
@@ -266,8 +271,10 @@ void s2_vgm_frame(const S2Vgm *track,unsigned mask)
     }
     if(!current.active)frame.duration=(unsigned)(current.master-start);
     advance((uint32_t)(target-current.master));
-    frame.fm_count=(unsigned)s2_vgm_fm_render_pair(frame.fm+2,frame.raw_fm+2,FM_SAMPLES);
-    frame.psg_count=(unsigned)s2_vgm_psg_render_pair(frame.psg+1,frame.raw_psg+1,PSG_SAMPLES);
+    frame.fm_count=(unsigned)s2_vgm_fm_peek_audition(frame.fm+2,frame.raw_fm+2,FM_SAMPLES);
+    frame.psg_count=(unsigned)s2_vgm_psg_peek_audition(frame.psg+1,frame.raw_psg+1,PSG_SAMPLES);
+    s2_vgm_fm_render_pair(drain_fm,NULL,frame.fm_count);
+    s2_vgm_psg_render_pair(drain_psg,NULL,frame.psg_count);
     memcpy(current.fm,frame.fm+frame.fm_count*2,sizeof current.fm);
     memcpy(current.raw_fm,frame.raw_fm+frame.fm_count*2,sizeof current.raw_fm);
     current.psg=frame.psg[frame.psg_count];

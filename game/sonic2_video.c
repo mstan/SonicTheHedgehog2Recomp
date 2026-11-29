@@ -24,6 +24,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 
 enum { VIDEO_OFF, VIDEO_FIT, VIDEO_RATIO, VIDEO_STAGE };
@@ -924,6 +925,28 @@ void s2_video_state(S2StateIO *io) { video_state(io, 0); }
  * replayed tick does not run -- so carrying them made the determinism probe
  * report forks in the "game" partition whenever custom video was on
  * (2026-09-25: 74 of 460 passes). A restore keeps the presented selection. */
+/* One scene frame as the used sprite prefix plus every field after the
+ * array. Validation and apply take the count from the stream. */
+static void scene_frame_state(S2StateIO *io, SceneFrame *f)
+{
+    unsigned n = f->count < SCENE_SPRITES ? f->count : SCENE_SPRITES;
+    if (io->mode) {
+        if (io->pos>io->size || sizeof n>io->size-io->pos) { io->ok=0; return; }
+        memcpy(&n,io->data+io->pos,sizeof n);
+        if (n>SCENE_SPRITES) { io->ok=0; return; }
+    }
+    S2_STATE(io,n);
+    s2_state_bytes(io,f->sprites,(size_t)n*sizeof f->sprites[0]);
+    if (io->mode) {
+        unsigned stored;
+        if (io->pos>io->size || sizeof stored>io->size-io->pos) { io->ok=0; return; }
+        memcpy(&stored,io->data+io->pos,sizeof stored);
+        if (stored!=n) { io->ok=0; return; }
+    }
+    s2_state_bytes(io,&f->count,sizeof *f-offsetof(SceneFrame,count));
+    if (io->mode==2)
+        memset(f->sprites+n,0,(size_t)(SCENE_SPRITES-n)*sizeof f->sprites[0]);
+}
 void s2_video_rb_state(S2StateIO *io) { video_state(io, 1); }
 static void video_state(S2StateIO *io, int rollback)
 {
@@ -939,7 +962,16 @@ static void video_state(S2StateIO *io, int rollback)
         if (!rollback && (saved.mode!=config.mode || saved.ratio!=config.ratio)) io->ok=0;
     }
     S2_STATE(io,saved);
-    S2_STATE(io,s_build); S2_STATE(io,s_history);
+    if (rollback) {
+        /* Only sprites[0..count) of a scene frame are ever read; the rest
+         * of the 32768-entry array is capacity, not state. The rollback
+         * stream carries the used prefix (rollback, rewind and replay
+         * snapshots were 4 x 384 KiB of capacity per tick). */
+        scene_frame_state(io,&s_build);
+        for (unsigned n=0;n<3;++n) scene_frame_state(io,&s_history[n]);
+    } else {
+        S2_STATE(io,s_build); S2_STATE(io,s_history);
+    }
     int display=s_display!=NULL;
     if (!rollback) { S2_STATE(io,s_display_frame); S2_STATE(io,display); }
     S2_STATE(io,s_serial); S2_STATE(io,s_scene_tick);
