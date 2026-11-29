@@ -4,7 +4,8 @@
 #define psg_write s2_vgm_psg_write
 #define psg_render s2_vgm_psg_render
 #define psg_render_pair s2_vgm_psg_render_pair
-#define psg_set_output_mask s2_vgm_psg_set_output_mask
+#define psg_set_audition_channels s2_vgm_psg_set_audition_channels
+#define psg_peek_audition s2_vgm_psg_peek_audition
 #define psg_samples_available s2_vgm_psg_samples_available
 #define psg_sample_rate s2_vgm_psg_sample_rate
 #define psg_reset_leftover s2_vgm_psg_reset_leftover
