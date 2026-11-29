@@ -10,6 +10,7 @@
 #include "sonic2_cd_themes.h"
 #include "audio/ym2612.h"
 #include "audio/sn76489.h"
+#include "audio/mixer.h"
 #endif
 #include "genesis_runtime.h"
 #include "video/genesis_vdp.h"
@@ -44,7 +45,7 @@ static void player_mask(void)
   if(s_player_stopped)fm=psg=0;
   else if(s_player_solo){fm=s_player_solo<=7?1u<<(s_player_solo-1):0;psg=s_player_solo>=8?(s_player_solo==10?12u:1u<<(s_player_solo-8)):0;}
  }
- ym2612_set_output_mask(fm);psg_set_output_mask(psg);
+ audio_mixer_set_audition((int)s_player_open,fm|psg<<7);
  s2_cd_theme_audition(s_player_open?player_audible_track():S2_MUSIC_COUNT,s_player_open?s_player_solo:0,s_player_open&&s_player_stopped);
 }
 static int player_used(unsigned t)
