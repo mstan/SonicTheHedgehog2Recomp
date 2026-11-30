@@ -172,13 +172,25 @@ int main(int argc, char **argv)
     assert(!strcmp(resource.id,"campaign-sram") && !resource.required && !resource.path[0]);
     assert(p->feature_resource_get(p->ctx,"sonic2.s3k","knuckles",1,&resource));
     assert(!strcmp(resource.id,"original-knuckles-art") && !resource.required && !resource.verified);
+    assert(strstr(resource.file_patterns,"*.gen") && strstr(resource.file_patterns,"*.68k"));
+    assert(p->feature_resource_get(p->ctx,"sonic2.s3k","save-menu",0,&resource));
+    assert(strstr(resource.file_patterns,"*.gen") && strstr(resource.file_patterns,"*.68k"));
+    assert(strstr(resource.description,"combined Sonic 3 & Knuckles"));
+    assert(p->feature_resource_get(p->ctx,"sonic2.s3k","knuckles",1,&resource));
     assert(!p->feature_resource_set_path(p->ctx,"sonic2.s3k","knuckles",resource.id,"missing-kis2.bin"));
     assert(!s2_resource_knuckles_art() && !s2_party.kis2_path[0]);
     assert(!s2_resource_amy_special());
     assert(!p->feature_resource_set_path(p->ctx,"sonic2.s3k","save-menu","campaign-sram","missing-campaign.srm"));
     assert(*p->last_error(p->ctx) && !s2_party.campaign_path[0]);
     assert(p->feature_resource_set_path(p->ctx,"sonic2.s3k","save-menu","campaign-sram",""));
-    if (argc==3) {
+    if (argc==4 && !strcmp(argv[2],"s3k-only")) {
+        assert(p->feature_resource_set_path(p->ctx,"sonic2.s3k","save-menu","owner-rom",argv[3]));
+        assert(s2_resource_owner_verified(S2_RESOURCE_SK));
+        const S2SaveAssets *menu=s2_resource_save_assets();
+        assert(menu && menu->finish_ready);
+        assert(p->feature_enable(p->ctx,"sonic2.s3k","save-menu",1));
+        assert(s2_party.save_menu_enabled);
+    } else if (argc==3) {
         assert(p->feature_resource_set_path(p->ctx,"sonic2.s3k","knuckles","original-knuckles-art",argv[2]));
         const S2KnucklesEnding *ending=s2_resource_knuckles_ending();
         assert(ending && ending->tile_bytes && ending->tile_bytes<=sizeof ending->tiles);

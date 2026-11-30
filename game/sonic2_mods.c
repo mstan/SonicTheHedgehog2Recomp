@@ -196,7 +196,7 @@ static int resource_get(void *ctx, const char *p, const char *f, int n, RecompLa
         memset(out,0,sizeof *out); COPY(out->id,"original-knuckles-art");
         COPY(out->label,"Knuckles in Sonic 2 ROM");
         COPY(out->description,"Required for a Knuckles lead: original campaign object placements and artwork. Select the combined Sonic & Knuckles + Sonic 2 image. Other leads keep Sonic 2's stages.");
-        COPY(out->path,s2_party.kis2_path); COPY(out->file_patterns,"*.bin,*.md");
+        COPY(out->path,s2_party.kis2_path); COPY(out->file_patterns,"*.bin,*.md,*.gen,*.68k");
         COPY(out->file_description,"Knuckles in Sonic 2 combined ROM");
         out->verified=s2_resource_owner_verified(S2_RESOURCE_KIS2);
         COPY(out->status,out->verified?"Original Knuckles stages and artwork verified":s2_resource_error(S2_RESOURCE_KIS2));
@@ -218,9 +218,9 @@ static int resource_get(void *ctx, const char *p, const char *f, int n, RecompLa
     if (n || !out) return 0;
     memset(out, 0, sizeof *out); COPY(out->id, "owner-rom");
     COPY(out->label, i>=3?"Sonic Megamix v3 ROM":i ? "Sonic 3 & Knuckles combined ROM" : "Amy in Sonic 2 Rev 1.7.1 ROM");
-    COPY(out->description, i==1 || i==2 ? "Supported stock combined or Sega Classics Steam Sonic 3 & Knuckles image. Full content is verified after its known header normalization. Character and save-menu assets share this donor." : "Verified by exact size and SHA-256. The source ROM is never patched into Sonic 2.");
+    COPY(out->description, i==1 || i==2 ? "Select the combined Sonic 3 & Knuckles game, not Sonic 3 or Sonic & Knuckles alone. Accepts .bin, .md, .gen and .68k files, including the Sega Classics Steam image. The game contents are checked before use." : "Verified by exact size and SHA-256. The source ROM is never patched into Sonic 2.");
     COPY(out->path, path(i));
-    COPY(out->file_patterns, "*.bin,*.md"); COPY(out->file_description, "Unheadered Mega Drive ROM");
+    COPY(out->file_patterns, "*.bin,*.md,*.gen,*.68k"); COPY(out->file_description, "Unheadered Mega Drive ROM");
     out->required = 1; out->verified = s2_resource_owner_verified(resource_id(i));
     COPY(out->status, ready(i) ? "SHA-256 verified; feature assets decoded" : s2_resource_error(resource_id(i))); return 1;
 }
