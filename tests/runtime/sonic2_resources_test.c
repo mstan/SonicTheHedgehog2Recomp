@@ -110,7 +110,7 @@ int main(int argc, char **argv)
     native_dez_window_decode_test();
     slot_window_test();
     amy_item_art_bounds_test();
-    assert(argc == 2 || argc == 3 || argc == 4);
+    assert(argc == 2 || argc == 3 || argc == 4 || argc == 5);
     s2_party_load(argv[1]); s2_resources_load(argv[1]);
     s2_campaign_file_load(argv[1]);
     assert(s2_party.amy_enabled && !s2_party.s3k_enabled && !s2_party.save_menu_enabled);
