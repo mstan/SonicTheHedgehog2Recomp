@@ -1,4 +1,5 @@
 def game = file(providers.gradleProperty('genesisTitle').get())
+// The engine stages segacd Disc/open_disc beside these title converter recipes.
 ext.genesisGame = [applicationId:'tech.clyde.sonic2recomp', title:'Sonic 2',
     romCrc:'7B905383', romSize:1048576, target:'SonicTheHedgehog2Recomp', prefix:'sonic2',
     romConfig:'rom-Sonic2.cfg', boxart:'boxart.tga', version:'1.2.6', versionCode:10206,

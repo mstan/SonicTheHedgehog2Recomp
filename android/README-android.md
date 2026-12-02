@@ -19,6 +19,10 @@ select it once; no ROM is included. Quick builds use a separate `.qa` app ID.
 Choose donor soundtracks or custom music on Mods; the app runs the title's
 converters itself.
 
+Disc containers, ISO files and CD audio tracks are read by the engine's shared
+`segacd.owned_media` package, staged alongside the title converters. The title
+supplies Sonic 2's supported donor identities and conversion recipes.
+
 See the engine's [Android guide](../segagenesisrecomp/docs/ANDROID.md) for
 prerequisites, caches, output paths, signing and optimized release packaging.
 Device behavior requires its own review; APK build success is not a sound,

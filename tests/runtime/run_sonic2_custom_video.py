@@ -7,9 +7,13 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import time
 from PIL import Image
-from run_sonic1_custom_video import command
+
+sys.path.insert(0, str(Path(os.environ.get('GENESIS_RECOMP_ROOT',
+    Path(__file__).resolve().parents[2] / 'segagenesisrecomp')) / 'tools'))
+from genesis_tcp import command
 
 
 def level_select(zone):
