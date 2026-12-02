@@ -1,14 +1,11 @@
 @echo off
-rem Regenerate from this game's ROM/config through the configured shared compiler.
+rem Regenerate through the existing MinGW build tree.
 setlocal
-set "CMAKE_EXE=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 set "BUILD_DIR=%~dp0build"
 if not "%~1"=="" set "BUILD_DIR=%~f1"
 if not exist "%BUILD_DIR%\CMakeCache.txt" (
-  echo ERROR: configure this game first, with your ROM at game\sonic2.bin.
-  echo   cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-  echo Optional: regen.bat path-to-another-configured-build
+  echo ERROR: configure a MinGW tree first with the engine tools/build_title.py command.
   exit /b 1
 )
-"%CMAKE_EXE%" --build "%BUILD_DIR%" --config Release --target genesisrecomp_generate_sonic2
-exit /b %ERRORLEVEL%
+cmake --build "%BUILD_DIR%" --target genesisrecomp_generate_sonic2 --parallel 3
+exit /b %errorlevel%

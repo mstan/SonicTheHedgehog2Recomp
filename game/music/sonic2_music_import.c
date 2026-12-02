@@ -1,8 +1,10 @@
+#include "android_host.h"
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "sonic2_music.h"
 #include "sonic2_custom_music.h"
+#include <runtime_paths.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,21 +105,20 @@ static int media_import(unsigned kind,const char *disc,const char *rom,const cha
 #ifdef _WIN32
     unsigned long pid=GetCurrentProcessId();
     if(_mkdir(cache)&&errno!=EEXIST)goto io_error;
-    DWORD exe_length=GetModuleFileNameA(NULL,exe_dir,sizeof exe_dir);
-    if(!exe_length||exe_length>=sizeof exe_dir)goto path_error;
-    parent(exe_dir,sizeof exe_dir,exe_dir);
 #else
     unsigned long pid=(unsigned long)getpid();
     if(mkdir(cache,0700)&&errno!=EEXIST)goto io_error;
-    /* Packaged launchers run from their application directory. Source builds
-     * also have the exact converter path compiled into this target. */
-    snprintf(exe_dir,sizeof exe_dir,".");
-#ifdef __linux__
-    ssize_t length=readlink("/proc/self/exe",exe_dir,sizeof exe_dir-1);
-    if(length>0&&(size_t)length<sizeof exe_dir-1){exe_dir[length]=0;parent(exe_dir,sizeof exe_dir,exe_dir);}
-    else snprintf(exe_dir,sizeof exe_dir,".");
 #endif
-#endif
+#ifdef __ANDROID__
+    if(snprintf(receipt,sizeof receipt,"%s/result-%lu.ini",cache,pid)>=(int)sizeof receipt)goto path_error;
+    if(remove(receipt)&&errno!=ENOENT)goto io_error;
+    if(progress)progress(user,-1,"Preparing your selected media...");
+    const char *campaigns[]={"","sonic1","sonic2","megamix","sonic_cd","sound","custom-smps","custom-vgm"};
+    const char *args[]={"--campaign",campaigns[kind],"--source",disc,"--expected",rom,
+                        "--out",cache,"--receipt",receipt};
+    if(!genesis_android_import(args,sizeof args/sizeof args[0],error,capacity))return 0;
+#else
+    if(!genesis_executable_directory(exe_dir,sizeof exe_dir))goto path_error;
     if(snprintf(receipt,sizeof receipt,"%s/result-%lu.ini",cache,pid)>=(int)sizeof receipt ||
        snprintf(log_path,sizeof log_path,"%s/import-%lu.log",cache,pid)>=(int)sizeof log_path)goto path_error;
     const char *override=getenv("SONIC3K_IMPORT_HELPER");
@@ -137,7 +138,7 @@ static int media_import(unsigned kind,const char *disc,const char *rom,const cha
     if(!join(script,sizeof script,exe_dir,script_name))goto path_error;
     if(!exists(script)) {
         if(!join(script,sizeof script,root,script_name))goto path_error;
-        if(!exists(script))snprintf(script,sizeof script,"%s",kind==7?S2_VGM_IMPORT_SOURCE:kind==6?S3_CUSTOM_IMPORT_SOURCE:kind==4?S3_CD_IMPORT_SOURCE:S3_ROM_IMPORT_SOURCE);
+        if(!exists(script))join(script,sizeof script,exe_dir,kind==7?S2_VGM_IMPORT_SOURCE:kind==6?S3_CUSTOM_IMPORT_SOURCE:kind==4?S3_CD_IMPORT_SOURCE:S3_ROM_IMPORT_SOURCE);
     }
     if(!bundled&&!exists(script)){snprintf(error,capacity,"Import tools are missing. Extract the complete game package.");return 0;}
     if(!join(helper,sizeof helper,exe_dir,
@@ -147,7 +148,7 @@ static int media_import(unsigned kind,const char *disc,const char *rom,const cha
              "scd_pack_validate"
 #endif
     ))goto path_error;
-    if(!exists(helper))snprintf(helper,sizeof helper,"%s",S3_CD_IMPORT_VALIDATOR);
+    if(!exists(helper))join(helper,sizeof helper,exe_dir,S3_CD_IMPORT_VALIDATOR);
     if(kind==4&&!exists(helper)){snprintf(error,capacity,"Sonic CD import validator is missing beside the game executable.");return 0;}
     if(remove(receipt)&&errno!=ENOENT)goto io_error;
     FILE *log=fopen(log_path,"wb");if(!log)goto io_error;
@@ -261,6 +262,7 @@ static int media_import(unsigned kind,const char *disc,const char *rom,const cha
     CloseHandle(process.hThread);CloseHandle(process.hProcess);
 #endif
     if(code){snprintf(error,capacity,"%s See %s",*detail?detail:"Owned-media import failed.",log_path);return 0;}
+#endif
     FILE *result=fopen(receipt,"rb");if(!result)goto io_error;int format=0,audio_absent=0;
     while(fgets(line,sizeof line,result)) {
         line[strcspn(line,"\r\n")]=0;

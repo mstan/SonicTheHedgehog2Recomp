@@ -70,6 +70,12 @@ file(GLOB_RECURSE _state_inputs CONFIGURE_DEPENDS
     "${RECOMP_ROOT}/external/z80-recomp-core/*.c" "${RECOMP_ROOT}/external/z80-recomp-core/*.h"
     "${RECOMP_ROOT}/recompiler/src/*.c" "${RECOMP_ROOT}/recompiler/src/*.h")
 list(FILTER _state_inputs EXCLUDE REGEX "/(generated|s2disasm|external/SDL2)/")
+list(APPEND _state_inputs
+    "${RECOMP_ROOT}/tools/z80/prepare.py" "${RECOMP_ROOT}/tools/z80/z80_recompile.c"
+    "${RECOMP_ROOT}/external/z80-recomp-core/src/z80_codegen.c"
+    "${RECOMP_ROOT}/external/z80-recomp-core/include/z80_ops.h")
+file(GLOB_RECURSE _z80_recipe_inputs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/game/z80.json" "${CMAKE_SOURCE_DIR}/game/*/z80.json")
+list(APPEND _state_inputs ${_z80_recipe_inputs})
 list(SORT _state_inputs)
 set(_state_fingerprint "Sonic2-state-v1;${CMAKE_C_COMPILER_ID};${CMAKE_C_COMPILER_VERSION};${CMAKE_SIZEOF_VOID_P};${CMAKE_SYSTEM_PROCESSOR}")
 foreach(_input IN LISTS _state_inputs)
@@ -86,19 +92,15 @@ add_compile_definitions(S3_ROM_IMPORT_SOURCE="tools/import_sound_donor.py")
 # day-to-day Sonic 2 bring-up (the rdb_* TCP commands / WRAM-write ring depend
 # on it). Build a stripped shipping binary with -DSONIC_REVERSE_DEBUG=OFF
 # (package_release.py does this).
-option(SONIC_REVERSE_DEBUG
-    "Enable Tier-1 reverse-debugger hooks (WRAM-write ring, rdb_* TCP cmds) and \
-the oracle's Tier-3 per-instruction capture. OFF = stripped native build."
-    ON)
-option(GEN_DEV_TRACE
-    "Compile the dev chip/snd trace rings + dumps (NEVER in release builds)" OFF)
 
 set(SDL2_BUNDLED "${RUNNER_ROOT}/external/SDL2/SDL2-2.28.5")
 # SDL2 discovery. Windows pins the bundled VC devel package: without
 # NO_DEFAULT_PATH, an MSYS2 SDL2 (C:/msys64/mingw64/lib/cmake/SDL2) can win and
 # leak msys64 stdio.h onto cl.exe's include path, breaking the MSVC build.
 # macOS/Linux use the system/Homebrew SDL2 (Apple Silicon: /opt/homebrew).
-if(WIN32)
+if(ANDROID)
+    include("${RECOMP_ROOT}/cmake/GenesisRecompAndroid.cmake")
+elseif(WIN32)
     set(SDL2_DIR "${SDL2_BUNDLED}/cmake" CACHE PATH "" FORCE)
     find_package(SDL2 REQUIRED CONFIG NO_DEFAULT_PATH PATHS "${SDL2_DIR}")
 else()
@@ -120,6 +122,7 @@ endif()
 # The runner includes SDL as <SDL2/SDL.h> (the bundled Windows devel layout).
 # Homebrew's SDL2::SDL2 points the include dir *at* .../include/SDL2, so add
 # its parent so <SDL2/SDL.h> resolves the same way on every platform.
+if(NOT ANDROID)
 set(SDL2_PARENT_INCLUDE_DIRS "")
 foreach(_inc IN LISTS SDL2_INCLUDE_DIRS)
     get_filename_component(_inc_name "${_inc}" NAME)
@@ -128,6 +131,7 @@ foreach(_inc IN LISTS SDL2_INCLUDE_DIRS)
         list(APPEND SDL2_PARENT_INCLUDE_DIRS "${_inc_parent}")
     endif()
 endforeach()
+endif()
 
 # ---------------------------------------------------------------------------
 # YM2612 FM = vendored ymfm (Aaron Giles, BSD-3) behind the stable ym2612_*
@@ -146,15 +150,20 @@ include("${CMAKE_SOURCE_DIR}/cmake/Sonic2CustomMusic.cmake")
 
 include("${RECOMP_ROOT}/cmake/GenesisRecompGenerated.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/Sonic2CloneDriver.cmake")
+set(_s2_generation_game "${CMAKE_SOURCE_DIR}/game")
+if(SONIC_GENERATION_GAME)
+    set(_s2_generation_game "${SONIC_GENERATION_GAME}")
+endif()
 genesisrecomp_add_generated_sources(
-    SONIC2_GENERATED_SOURCES sonic2 "${CMAKE_SOURCE_DIR}/game" sonic2.bin
+    SONIC2_GENERATED_SOURCES sonic2 "${_s2_generation_game}" sonic2.bin
+    ROM_PATH "${_s2_original_rom}"
+    SOFTWARE_OVERLAYS ${SONIC2_SOFTWARE_OVERLAYS}
+    Z80_RECIPE "${CMAKE_SOURCE_DIR}/game/z80.json"
     REVERSE_DEBUG "${SONIC_REVERSE_DEBUG}")
 
 # Prod-vs-debug TCP strip (see SonicTheHedgehogRecomp/CMakeLists.txt). ON keeps
 # the cmd_server TCP listener + frame_snapshots ring; OFF (release) swaps the
 # no-op stub and drops frame_snapshots so the shipped binary opens no port.
-option(GEN_ENABLE_TRACE
-    "Build the TCP cmd server + observability rings (frame_snapshots). OFF for release." ON)
 string(SHA256 _state_id "${_state_fingerprint};${CMAKE_CXX_COMPILER_ID};${CMAKE_CXX_COMPILER_VERSION};${SONIC_REVERSE_DEBUG};${GEN_DEV_TRACE};${GEN_ENABLE_TRACE};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${CMAKE_C_FLAGS_RELEASE};${CMAKE_CXX_FLAGS_RELEASE}")
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/sonic2_state_build.h"
     CONTENT "#define SONIC2_STATE_BUILD_ID \"${_state_id}\"\n")
@@ -237,7 +246,10 @@ set(SONIC2_INCLUDES_NATIVE
 
 list(APPEND SONIC2_INCLUDES_NATIVE "${RECOMP_ROOT}/recompiler/src")   # m68k_decoder.h
 
-set(SONIC2_LIBS SDL2::SDL2main SDL2::SDL2)
+set(SONIC2_LIBS SDL2::SDL2)
+if(NOT ANDROID AND TARGET SDL2::SDL2main)
+    list(APPEND SONIC2_LIBS SDL2::SDL2main)
+endif()
 if(MINGW)
     # recomp-ui uses the real main(); SDL2main adds an incompatible SDL_main shim.
     list(REMOVE_ITEM SONIC2_LIBS SDL2::SDL2main)
@@ -277,7 +289,7 @@ endfunction()
 # the would-be interpreter calls).
 # ---------------------------------------------------------------------------
 
-add_executable(SonicTheHedgehog2Recomp
+genesisrecomp_add_program(SonicTheHedgehog2Recomp
     ${SONIC2_SHARED_SOURCES}
 )
 add_dependencies(SonicTheHedgehog2Recomp ${SONIC2_GENERATED_SOURCES_TARGET})

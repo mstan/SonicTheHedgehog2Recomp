@@ -91,7 +91,9 @@ def main():
 
     out.mkdir(parents=True, exist_ok=True)
     write(marker,"Sonic 2 private clone driver generation inputs\n")
+    write(out/"sonic2_clone_program.bin",payload)
     if music_info:
+        write(out/'sonic2_music_clone_program.bin',code)
         write(out/'sonic2_music_clone_metadata.h',header)
         write(out/'sonic2_music_clone_program.h',program)
     for source in (*game.glob("*.toml"), *game.glob("*.csv")):
