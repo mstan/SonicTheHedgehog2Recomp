@@ -20,7 +20,7 @@
 #include "sonic2_cd_themes.h"
 #endif
 #include "genesis_runtime.h"
-#include "sonic_extras.h"
+#include "sonic/frame_data.h"
 #include "sonic2_video.h"
 #include "sonic2_options.h"
 #include "sonic2_party.h"
@@ -135,9 +135,9 @@ void cmd_send_response(const char *json);
 void cmd_send_err(int id, const char *msg);
 
 static void sonic2_fill_frame_record(uint8_t game_data[256]) {
-    SonicGameData *sd = (SonicGameData *)game_data;
+    SonicFrameData *sd = (SonicFrameData *)game_data;
     memset(sd, 0, sizeof(*sd));
-    sd->version       = SONIC_GAME_DATA_VERSION;
+    sd->version       = SONIC_FRAME_DATA_VERSION;
     sd->game_mode     = s2_read8 (S2_GAME_MODE);
     sd->vblank_flag   = s2_read8 (S2_VINT_ROUTINE);
     sd->joy_held      = s2_read8 (S2_CTRL_1_HELD);
@@ -355,7 +355,10 @@ const GameSpec g_game_spec = {
     .arg_usage              = NULL,
 
     .fill_frame_record      = sonic2_fill_frame_record,
-    .frame_record_version   = SONIC_GAME_DATA_VERSION,
+    .frame_record_version   = SONIC_FRAME_DATA_VERSION,
+    .frame_data_namespace   = "sonic",
+    .frame_data_fields      = sonic_frame_fields,
+    .num_frame_data_fields  = SONIC_FRAME_FIELD_COUNT,
 
     .commands               = sonic2_commands,
     .command_count          = (int)(sizeof(sonic2_commands) / sizeof(sonic2_commands[0])),

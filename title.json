@@ -1,0 +1,212 @@
+{
+  "format": 1,
+  "project": "SonicTheHedgehog2Recomp",
+  "version": "1.2.6",
+  "programs": [
+    {
+      "target": "SonicTheHedgehog2Recomp",
+      "name": "Sonic the Hedgehog 2",
+      "prefix": "sonic2",
+      "game": "game",
+      "rom": "sonic2.bin",
+      "cover": "boxart.jpg",
+      "debug_port": 4380,
+      "sha256": true,
+      "sources": [
+        "game/sonic2_spec.c",
+        "game/sonic2_video.c",
+        "game/sonic2_party.c",
+        "game/sonic2_options.c",
+        "game/sonic2_sound_driver.c",
+        "game/sonic2_sound_mods.c",
+        "game/sonic2_sound_assets.c",
+        "game/music/sonic2_music.c",
+        "game/music/sonic2_music_mods.c",
+        "game/music/sonic2_music_import.c",
+        "game/music/sonic2_music_assets.c",
+        "game/music/sonic2_cd_themes.c",
+        "game/music/sonic2_vgm.c",
+        "game/music/sonic2_vgm_fm.cpp",
+        "game/music/sonic2_vgm_psg.c",
+        "game/music/sonic2_custom_music.c",
+        "game/sonic2_donor_assets.c",
+        "game/sonic2_resources.c",
+        "game/sonic2_stage_layouts.c",
+        "game/sonic2_knuckles_ending.c",
+        "game/sonic2_save_assets.c",
+        "game/sonic2_save_draw.c",
+        "game/sonic2_save_menu.c",
+        "game/sonic2_campaign_file.c",
+        "game/sonic2_campaign.c",
+        "game/sonic2_campaign_store.c",
+        "game/sonic2_mods.c",
+        "game/sonic2_runtime.c",
+        "game/sonic2_super.c",
+        "game/sonic2_character.c",
+        "game/sonic2_shadow.c",
+        "game/sonic2_shadow_roster.c",
+        "game/sonic2_mighty.c",
+        "game/music/sonic2_sound_profile.c",
+        "@engine@/runner/sound/smps/sonic3_sound_assets.c",
+        "@engine@/runner/sound/smps/sonic3_sound_legacy.c",
+        "@engine@/runner/sound/smps/sonic3_sound_sequences.c",
+        "@engine@/runner/sound/smps/sonic3_sound_pcm.c",
+        "@engine@/runner/sound/smps/sonic3_prototype_pcm.c",
+        "@engine@/components/sonic/frame_data.c",
+        "@engine@/components/sonic/frame_data.h"
+      ],
+      "includes": [
+        "game/music",
+        "@engine@/runner/sound/smps",
+        "recomp-ui/src/common",
+        "@engine@/components"
+      ],
+      "definitions": [
+        "SONIC2_MUSIC_CUSTOMIZATION=1"
+      ],
+      "state": {
+        "macro": "SONIC2_STATE_BUILD_ID",
+        "header": "sonic2_state_build.h"
+      },
+      "sound": {
+        "profile": "sound/clone-profile.json",
+        "generation": "sound/generation.json",
+        "music_profile": "sound/music-profile.json",
+        "definitions": [
+          "SONIC2_MUSIC_DRIVER=1",
+          "SONIC2_CLONE_DRIVER=1"
+        ]
+      },
+      "custom_music": true,
+      "netplay": true,
+      "netplay_android": false,
+      "resources": [
+        {
+          "source": "game/annotations_from_disasm.csv",
+          "destination": "annotations_from_disasm.csv"
+        },
+        {
+          "source": "game/assets/megamix",
+          "destination": "assets/megamix"
+        },
+        {
+          "source": "docs/SOUND_DRIVER_MODS.md",
+          "destination": "docs/SOUND_DRIVER_MODS.md"
+        },
+        {
+          "source": "docs/CLONE_DRIVER_NOTICES.txt",
+          "destination": "docs/CLONE_DRIVER_NOTICES.txt"
+        },
+        {
+          "source": "docs/CUSTOM_MUSIC.md",
+          "destination": "docs/CUSTOM_MUSIC.md"
+        },
+        {
+          "source": "docs/EVENT_MUSIC.md",
+          "destination": "docs/EVENT_MUSIC.md"
+        },
+        {
+          "source": "tools/import_sound_donor.py",
+          "destination": "tools/import_sound_donor.py"
+        },
+        {
+          "source": "tools/import_custom_smps.py",
+          "destination": "tools/import_custom_smps.py"
+        },
+        {
+          "source": "tools/import_custom_vgm.py",
+          "destination": "tools/import_custom_vgm.py"
+        },
+        {
+          "source": "tools/assemble_custom_smps.py",
+          "destination": "tools/assemble_custom_smps.py"
+        },
+        {
+          "source": "tools/import_cd_sound_donor.py",
+          "destination": "tools/import_cd_sound_donor.py"
+        },
+        {
+          "source": "tools/trilogy/scd_media.py",
+          "destination": "tools/trilogy/scd_media.py"
+        },
+        {
+          "source": "tools/trilogy/scd_iso.py",
+          "destination": "tools/trilogy/scd_iso.py"
+        },
+        {
+          "source": "@engine@/tools/segacd/owned_media.py",
+          "destination": "tools/segacd/owned_media.py"
+        },
+        {
+          "source": "@engine@/tools/segacd/disc_image.py",
+          "destination": "tools/segacd/disc_image.py"
+        },
+        {
+          "source": "@engine@/tools/segacd/sgcd_owned_extract.py",
+          "destination": "tools/segacd/sgcd_owned_extract.py"
+        }
+      ]
+    }
+  ],
+  "distribution": {
+    "python_tools": [
+      {
+        "name": "SonicSoundImporter",
+        "entrypoint": "tools/sound_importer_entry.py",
+        "import_roots": [
+          "tools"
+        ],
+        "licenses_destination": "docs/sound-importer-licenses",
+        "resources": [
+          {
+            "source": "tools/import_sound_donor.py",
+            "destination": "tools/import_sound_donor.py"
+          },
+          {
+            "source": "tools/import_custom_smps.py",
+            "destination": "tools/import_custom_smps.py"
+          },
+          {
+            "source": "tools/import_custom_vgm.py",
+            "destination": "tools/import_custom_vgm.py"
+          },
+          {
+            "source": "tools/assemble_custom_smps.py",
+            "destination": "tools/assemble_custom_smps.py"
+          },
+          {
+            "source": "tools/import_cd_sound_donor.py",
+            "destination": "tools/import_cd_sound_donor.py"
+          },
+          {
+            "source": "tools/trilogy/scd_media.py",
+            "destination": "tools/trilogy/scd_media.py"
+          },
+          {
+            "source": "tools/trilogy/scd_iso.py",
+            "destination": "tools/trilogy/scd_iso.py"
+          },
+          {
+            "source": "@engine@/tools/segacd/owned_media.py",
+            "destination": "tools/segacd/owned_media.py"
+          },
+          {
+            "source": "@engine@/tools/segacd/disc_image.py",
+            "destination": "tools/segacd/disc_image.py"
+          },
+          {
+            "source": "@engine@/tools/segacd/sgcd_owned_extract.py",
+            "destination": "tools/segacd/sgcd_owned_extract.py"
+          }
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "source": "release/README.txt",
+        "destination": "README.txt",
+        "substitute_version": true
+      }
+    ]
+  }
+}

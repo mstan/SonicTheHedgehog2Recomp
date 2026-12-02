@@ -3,6 +3,7 @@
 #endif
 #include "sonic2_music.h"
 #include "sonic3_sound_legacy.h"
+#include "sonic2_sound_profile.h"
 #include "sha256.h"
 #include "sonic2_sound_assets.h"
 #include "sonic2_cd_themes.h"
@@ -261,7 +262,7 @@ int main(int argc,char **argv)
   FILE *file=fopen(argv[3],"rb");assert(data&&song&&source&&file&&fread(data,1,size,file)==size&&fgetc(file)==EOF);fclose(file);
   for(unsigned i=0;i<(donor?31u:19u);++i){
    uint8_t drums[128]={0},digest[32];char error[256]={0},hash[65];
-   assert(s3_legacy_music_source(data,size,donor,i,source));
+   assert(s3_legacy_music_source(data,size,donor,i,source));source->profile=&s2_sound_profile;
    int n=s3_legacy_song(source,song,0x8000,0,NULL,drums,error,sizeof error);assert(n>0);
    song[7]=0; /* Match composition independently of the source tempo rule. */
    recompui_sha256_compute(song,(size_t)n,digest);for(unsigned k=0;k<32;k++)snprintf(hash+2*k,3,"%02x",digest[k]);

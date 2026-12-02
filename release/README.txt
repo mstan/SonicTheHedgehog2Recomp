@@ -1,4 +1,4 @@
-SonicTheHedgehog2Recomp v1.2.6
+SonicTheHedgehog2Recomp v@VERSION@
 ===========================================================
 
 A native Windows port produced by statically recompiling the Sega Genesis
