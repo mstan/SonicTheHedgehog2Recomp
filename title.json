@@ -79,6 +79,7 @@
       },
       "custom_music": true,
       "netplay": true,
+      "netplay_android": false,
       "resources": [
         {
           "source": "game/annotations_from_disasm.csv",
@@ -198,6 +199,13 @@
             "destination": "tools/segacd/sgcd_owned_extract.py"
           }
         ]
+      }
+    ],
+    "resources": [
+      {
+        "source": "release/README.txt",
+        "destination": "README.txt",
+        "substitute_version": true
       }
     ]
   }
