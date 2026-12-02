@@ -57,6 +57,7 @@ else()
     message(STATUS "engine: committed segagenesisrecomp/ submodule")
 endif()
 set(RUNNER_ROOT "${RECOMP_ROOT}/runner")
+include("${RECOMP_ROOT}/cmake/GenesisBuildProfile.cmake" OPTIONAL)
 
 # Machine quickstates contain private C layouts and translated CPU state.
 # Reconfigure on source changes and reject states from incompatible builds;
@@ -77,9 +78,9 @@ foreach(_input IN LISTS _state_inputs)
     string(APPEND _state_fingerprint ";${_hash}")
 endforeach()
 include_directories("${CMAKE_BINARY_DIR}")
-add_compile_definitions(S2_VGM_IMPORT_SOURCE="${CMAKE_SOURCE_DIR}/tools/import_custom_vgm.py")
-add_compile_definitions(S3_CUSTOM_IMPORT_SOURCE="${CMAKE_SOURCE_DIR}/tools/import_custom_smps.py")
-add_compile_definitions(S3_ROM_IMPORT_SOURCE="${CMAKE_SOURCE_DIR}/tools/import_sound_donor.py")
+add_compile_definitions(S2_VGM_IMPORT_SOURCE="tools/import_custom_vgm.py")
+add_compile_definitions(S3_CUSTOM_IMPORT_SOURCE="tools/import_custom_smps.py")
+add_compile_definitions(S3_ROM_IMPORT_SOURCE="tools/import_sound_donor.py")
 
 # Tier-1 reverse-debugger instrumentation. ON by default for
 # day-to-day Sonic 2 bring-up (the rdb_* TCP commands / WRAM-write ring depend
@@ -262,11 +263,6 @@ function(_sonic2_finalize_target tgt includes)
                 "${SDL2_BUNDLED}/lib/x64/SDL2.dll"
                 "$<TARGET_FILE_DIR:${tgt}>"
             COMMENT "Copying SDL2.dll for ${tgt}")
-        add_custom_command(TARGET ${tgt} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/game/sonic2.bin"
-                "$<TARGET_FILE_DIR:${tgt}>/sonic2.bin"
-            COMMENT "Copying Sonic 2 ROM for ${tgt}")
     endif()
     # Annotation CSV used by crash_report.c for symbol resolution (all platforms).
     add_custom_command(TARGET ${tgt} POST_BUILD
