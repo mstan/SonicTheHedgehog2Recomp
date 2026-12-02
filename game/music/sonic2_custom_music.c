@@ -2,6 +2,7 @@
 #include "sonic2_music.h"
 #include "sonic2_cd_themes.h"
 #include "sonic3_sound_legacy.h"
+#include "sonic2_sound_profile.h"
 #include "host_atomic_file.h"
 #include "sha256.h"
 #include <SDL2/SDL.h>
@@ -113,7 +114,7 @@ static int convert_smps(unsigned track,const uint8_t *data,size_t bytes,uint8_t 
 {
  if(bytes<6||bytes>=0x8000)return 0;
  S3LegacySource *source=calloc(1,sizeof *source);if(!source)return 0;
- source->rom=data;source->size=bytes;source->high=(uint32_t)bytes;source->env_count=13;source->require_restore=track==S2_THEME_LIFE;
+ source->rom=data;source->size=bytes;source->high=(uint32_t)bytes;source->env_count=13;source->require_restore=track==S2_THEME_LIFE;source->profile=&s2_sound_profile;
  uint8_t drums[128]={0};int n=s3_legacy_song(source,out,capacity,0,NULL,drums,error,error_size);
  for(unsigned i=18;i<128;i++)if(drums[i])n=0;
  free(source);return n;

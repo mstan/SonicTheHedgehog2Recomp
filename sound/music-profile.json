@@ -5,5 +5,6 @@
   "tempo_policy": "song_format",
   "legacy_psg_period": true,
   "legacy_gloop": true,
-  "sound_ids": "sound_ids.asm"
+  "sound_ids": "sound_ids.asm",
+  "abi": "modern"
 }

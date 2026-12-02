@@ -2,6 +2,7 @@
 #include "sonic2_custom_music.h"
 #include "sonic2_cd_themes.h"
 #include "sonic3_sound_assets.h"
+#include "sonic2_sound_profile.h"
 #include "sha256.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,8 +18,8 @@ int s2_music_prepare(uint8_t *rom,size_t size,uint32_t music,uint32_t sfx,uint32
  if(!rom||size<0x400000||sizeof s2_music_clone_program>CAPACITY)return 0;
  uint8_t *bank=rom+BASE;
  memset(bank,0,CAPACITY);memcpy(bank,s2_music_clone_program,sizeof s2_music_clone_program);
- const S3SoundLayout l={sizeof s2_music_clone_program,S2_MUSIC_CLONE_MUSIC_INDEX,S2_MUSIC_CLONE_SOUND_INDEX,S2_MUSIC_CLONE_PSG_INDEX,S2_MUSIC_CLONE_MODENV_INDEX};
- const S3SoundPCMLayout pcm={S2_MUSIC_CLONE_SAMPLE_TABLE,S2_MUSIC_CLONE_DAC_MAP_S3,S2_MUSIC_CLONE_DAC_MAP_SK,S2_MUSIC_CLONE_SEGA_ID,S2_MUSIC_CLONE_SAMPLE_COUNT};
+ const S3SoundLayout l={sizeof s2_music_clone_program,S2_MUSIC_CLONE_MUSIC_INDEX,S2_MUSIC_CLONE_SOUND_INDEX,S2_MUSIC_CLONE_PSG_INDEX,S2_MUSIC_CLONE_MODENV_INDEX,&s2_sound_profile};
+ const S3SoundPCMLayout pcm={S2_MUSIC_CLONE_SAMPLE_TABLE,S2_MUSIC_CLONE_DAC_MAP_S3,S2_MUSIC_CLONE_DAC_MAP_SK,S2_MUSIC_CLONE_SEGA_ID,S2_MUSIC_CLONE_SAMPLE_COUNT,&s2_sound_profile};
  memcpy(rom+l.music_index,rom+music,31*4);
  memcpy(rom+l.sound_index,rom+sfx,81*4);
  memcpy(rom+l.psg_index,rom+psg,13*4);
