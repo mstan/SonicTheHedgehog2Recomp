@@ -4,6 +4,8 @@ set(S2_TOOLS "${CMAKE_CURRENT_LIST_DIR}/../tools")
 set(S2_SOUND_CORE "${RECOMP_ROOT}/runner/sound/smps")
 set(S2_GENERATED_SOUND "${CMAKE_BINARY_DIR}/clone-input/sonic2")
 get_target_property(S2_CLONE_PROGRAM_DIR SonicTheHedgehog2Recomp GENESIS_CLONE_PROGRAM_DIR)
+get_target_property(S2_STATE_INCLUDE_DIR SonicTheHedgehog2Recomp GENESIS_STATE_INCLUDE_DIR)
+include_directories("${S2_STATE_INCLUDE_DIR}" "${RECOMP_ROOT}/components/sonic")
 include_directories("${S2_SOUND_CORE}" "${S2_GENERATED_SOUND}" "${S2_GAME}/music"
     "${CMAKE_BINARY_DIR}")
 

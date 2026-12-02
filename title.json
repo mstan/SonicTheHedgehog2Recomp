@@ -51,12 +51,15 @@
         "@engine@/runner/sound/smps/sonic3_sound_legacy.c",
         "@engine@/runner/sound/smps/sonic3_sound_sequences.c",
         "@engine@/runner/sound/smps/sonic3_sound_pcm.c",
-        "@engine@/runner/sound/smps/sonic3_prototype_pcm.c"
+        "@engine@/runner/sound/smps/sonic3_prototype_pcm.c",
+        "@engine@/components/sonic/frame_data.c",
+        "@engine@/components/sonic/frame_data.h"
       ],
       "includes": [
         "game/music",
         "@engine@/runner/sound/smps",
-        "recomp-ui/src/common"
+        "recomp-ui/src/common",
+        "@engine@/components"
       ],
       "definitions": [
         "SONIC2_MUSIC_CUSTOMIZATION=1"
