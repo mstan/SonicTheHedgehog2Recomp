@@ -98,7 +98,9 @@ set(SDL2_BUNDLED "${RUNNER_ROOT}/external/SDL2/SDL2-2.28.5")
 # NO_DEFAULT_PATH, an MSYS2 SDL2 (C:/msys64/mingw64/lib/cmake/SDL2) can win and
 # leak msys64 stdio.h onto cl.exe's include path, breaking the MSVC build.
 # macOS/Linux use the system/Homebrew SDL2 (Apple Silicon: /opt/homebrew).
-if(WIN32)
+if(ANDROID)
+    include("${RECOMP_ROOT}/cmake/GenesisRecompAndroid.cmake")
+elseif(WIN32)
     set(SDL2_DIR "${SDL2_BUNDLED}/cmake" CACHE PATH "" FORCE)
     find_package(SDL2 REQUIRED CONFIG NO_DEFAULT_PATH PATHS "${SDL2_DIR}")
 else()
@@ -120,6 +122,7 @@ endif()
 # The runner includes SDL as <SDL2/SDL.h> (the bundled Windows devel layout).
 # Homebrew's SDL2::SDL2 points the include dir *at* .../include/SDL2, so add
 # its parent so <SDL2/SDL.h> resolves the same way on every platform.
+if(NOT ANDROID)
 set(SDL2_PARENT_INCLUDE_DIRS "")
 foreach(_inc IN LISTS SDL2_INCLUDE_DIRS)
     get_filename_component(_inc_name "${_inc}" NAME)
@@ -128,6 +131,7 @@ foreach(_inc IN LISTS SDL2_INCLUDE_DIRS)
         list(APPEND SDL2_PARENT_INCLUDE_DIRS "${_inc_parent}")
     endif()
 endforeach()
+endif()
 
 # ---------------------------------------------------------------------------
 # YM2612 FM = vendored ymfm (Aaron Giles, BSD-3) behind the stable ym2612_*
@@ -146,8 +150,14 @@ include("${CMAKE_SOURCE_DIR}/cmake/Sonic2CustomMusic.cmake")
 
 include("${RECOMP_ROOT}/cmake/GenesisRecompGenerated.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/Sonic2CloneDriver.cmake")
+set(_s2_generation_game "${CMAKE_SOURCE_DIR}/game")
+if(SONIC_GENERATION_GAME)
+    set(_s2_generation_game "${SONIC_GENERATION_GAME}")
+endif()
 genesisrecomp_add_generated_sources(
-    SONIC2_GENERATED_SOURCES sonic2 "${CMAKE_SOURCE_DIR}/game" sonic2.bin
+    SONIC2_GENERATED_SOURCES sonic2 "${_s2_generation_game}" sonic2.bin
+    ROM_PATH "${_s2_original_rom}"
+    SOFTWARE_OVERLAYS ${SONIC2_SOFTWARE_OVERLAYS}
     Z80_RECIPE "${CMAKE_SOURCE_DIR}/game/z80.json"
     REVERSE_DEBUG "${SONIC_REVERSE_DEBUG}")
 
@@ -236,7 +246,10 @@ set(SONIC2_INCLUDES_NATIVE
 
 list(APPEND SONIC2_INCLUDES_NATIVE "${RECOMP_ROOT}/recompiler/src")   # m68k_decoder.h
 
-set(SONIC2_LIBS SDL2::SDL2main SDL2::SDL2)
+set(SONIC2_LIBS SDL2::SDL2)
+if(NOT ANDROID AND TARGET SDL2::SDL2main)
+    list(APPEND SONIC2_LIBS SDL2::SDL2main)
+endif()
 if(MINGW)
     # recomp-ui uses the real main(); SDL2main adds an incompatible SDL_main shim.
     list(REMOVE_ITEM SONIC2_LIBS SDL2::SDL2main)
@@ -276,7 +289,7 @@ endfunction()
 # the would-be interpreter calls).
 # ---------------------------------------------------------------------------
 
-add_executable(SonicTheHedgehog2Recomp
+genesisrecomp_add_program(SonicTheHedgehog2Recomp
     ${SONIC2_SHARED_SOURCES}
 )
 add_dependencies(SonicTheHedgehog2Recomp ${SONIC2_GENERATED_SOURCES_TARGET})

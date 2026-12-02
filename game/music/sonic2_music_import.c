@@ -1,3 +1,4 @@
+#include "android_host.h"
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -108,6 +109,15 @@ static int media_import(unsigned kind,const char *disc,const char *rom,const cha
     unsigned long pid=(unsigned long)getpid();
     if(mkdir(cache,0700)&&errno!=EEXIST)goto io_error;
 #endif
+#ifdef __ANDROID__
+    if(snprintf(receipt,sizeof receipt,"%s/result-%lu.ini",cache,pid)>=(int)sizeof receipt)goto path_error;
+    if(remove(receipt)&&errno!=ENOENT)goto io_error;
+    if(progress)progress(user,-1,"Preparing your selected media...");
+    const char *campaigns[]={"","sonic1","sonic2","megamix","sonic_cd","sound","custom-smps","custom-vgm"};
+    const char *args[]={"--campaign",campaigns[kind],"--source",disc,"--expected",rom,
+                        "--out",cache,"--receipt",receipt};
+    if(!genesis_android_import(args,sizeof args/sizeof args[0],error,capacity))return 0;
+#else
     if(!genesis_executable_directory(exe_dir,sizeof exe_dir))goto path_error;
     if(snprintf(receipt,sizeof receipt,"%s/result-%lu.ini",cache,pid)>=(int)sizeof receipt ||
        snprintf(log_path,sizeof log_path,"%s/import-%lu.log",cache,pid)>=(int)sizeof log_path)goto path_error;
@@ -252,6 +262,7 @@ static int media_import(unsigned kind,const char *disc,const char *rom,const cha
     CloseHandle(process.hThread);CloseHandle(process.hProcess);
 #endif
     if(code){snprintf(error,capacity,"%s See %s",*detail?detail:"Owned-media import failed.",log_path);return 0;}
+#endif
     FILE *result=fopen(receipt,"rb");if(!result)goto io_error;int format=0,audio_absent=0;
     while(fgets(line,sizeof line,result)) {
         line[strcspn(line,"\r\n")]=0;

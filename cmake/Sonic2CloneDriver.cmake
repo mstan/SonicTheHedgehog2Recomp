@@ -100,32 +100,11 @@ if(SONIC_CLONE_DRIVER_PROBE_DIR AND NOT SONIC_CLONE_DRIVER_SUPPORT STREQUAL "OFF
         --music-program "${SONIC_MUSIC_DRIVER_PROGRAM_DIR}"
         COMMAND_ERROR_IS_FATAL ANY)
 
-    # Keep the engine's generation rule pointed at the original ROM. The
-    # build-time wrapper adds only the separately assembled driver programs.
-    get_target_property(_s2_recompiler_sources GenesisRecomp SOURCES)
-    list(FIND _s2_recompiler_sources "src/main_genesis.c" _s2_main_index)
-    if(_s2_main_index EQUAL -1)
-        message(FATAL_ERROR "The pinned recompiler entry point was not found")
-    endif()
-    list(REMOVE_AT _s2_recompiler_sources ${_s2_main_index})
-    set_property(TARGET GenesisRecomp PROPERTY SOURCES "${_s2_recompiler_sources}")
-    target_sources(GenesisRecomp PRIVATE
-        "${CMAKE_SOURCE_DIR}/tools/clone_driver_probe/recompile_with_programs.c")
-    target_include_directories(GenesisRecomp PRIVATE "${SONIC_GENERATION_GAME}")
-
-    # Rebuild the generator when its prepared discovery files change. Its
-    # software arrays are tracked through ordinary C header dependencies.
-    file(GLOB _s2_prepared_configs LIST_DIRECTORIES false
-        "${SONIC_GENERATION_GAME}/*.toml"
-        "${SONIC_GENERATION_GAME}/*.csv")
-    set(_s2_config_identity "")
-    foreach(_s2_config IN LISTS _s2_prepared_configs)
-        file(SHA256 "${_s2_config}" _s2_config_hash)
-        string(APPEND _s2_config_identity "${_s2_config_hash}")
-    endforeach()
-    string(SHA256 _s2_config_identity "${_s2_config_identity}")
-    file(GENERATE OUTPUT "${SONIC_GENERATION_GAME}/sonic2_clone_config.h"
-        CONTENT "#define SONIC2_CLONE_CONFIG \"${SONIC_GENERATION_GAME}/game.toml\"\n/* ${_s2_config_identity} */\n")
+    # Shared host translators map these software programs after the original
+    # cartridge. Android uses the same inputs and translator as desktop.
+    set(SONIC2_SOFTWARE_OVERLAYS
+        0x100000 "${SONIC_GENERATION_GAME}/sonic2_clone_program.bin"
+        0x2A0000 "${SONIC_GENERATION_GAME}/sonic2_music_clone_program.bin")
 
     include_directories("${SONIC_GENERATION_GAME}")
     add_compile_definitions(SONIC2_CLONE_DRIVER=1)
