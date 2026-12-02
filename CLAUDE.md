@@ -28,6 +28,11 @@ Native Z80 and its counted fallback are provided by the engine. Desktop
 netplay remains enabled by the title manifest; Android netplay is explicitly
 off (`netplay_android: false`).
 
+Disc containers and ISO reads use `segacd.owned_media` from the engine's
+`tools/` directory. Direct source converters use the pinned engine by default;
+`GENESIS_RECOMP_ROOT` can select an explicit development engine checkout.
+Staged, frozen and Android converters receive that same engine package.
+
 ## Workspace layout
 
 Game-specific implementation belongs HERE, never in the engine repository.

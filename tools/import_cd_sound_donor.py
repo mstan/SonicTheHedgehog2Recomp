@@ -17,7 +17,9 @@ def source_identity(disc):
 TRACKS={'game-over':31,'act-clear':28,'invincibility':30,'boss':24}
 
 def import_cd_donor(source, output, receipt, expected):
-    from trilogy.scd_media import open_disc
+    sys.path.insert(0, str(Path(os.environ.get('GENESIS_RECOMP_ROOT',
+        Path(__file__).resolve().parents[1] / 'segagenesisrecomp')) / 'tools'))
+    from segacd.owned_media import open_disc
     output=Path(output).resolve();output.mkdir(parents=True,exist_ok=True)
     with open_disc(source,output) as disc:
         header=disc.system_area()
