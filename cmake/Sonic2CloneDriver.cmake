@@ -53,10 +53,14 @@ if(NOT SONIC_CLONE_DRIVER_PROBE_DIR AND NOT SONIC_CLONE_DRIVER_SUPPORT STREQUAL 
 endif()
 if(SONIC_CLONE_DRIVER_PROBE_DIR AND NOT SONIC_CLONE_DRIVER_SUPPORT STREQUAL "OFF")
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    set(_s2_original_rom "${GENESIS_BUILD_ROM}")
+    if(NOT _s2_original_rom)
+        set(_s2_original_rom "${CMAKE_SOURCE_DIR}/game/sonic2.bin")
+    endif()
     set(SONIC_GENERATION_GAME "${CMAKE_BINARY_DIR}/clone-input")
     file(GLOB _s2_clone_configs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/game/*.toml" "${CMAKE_SOURCE_DIR}/game/*.csv")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        ${_s2_clone_configs} "${CMAKE_SOURCE_DIR}/game/sonic2.bin"
+        ${_s2_clone_configs} "${_s2_original_rom}"
         "${CMAKE_SOURCE_DIR}/tools/clone_driver_probe/prepare_native.py"
         "${SONIC_CLONE_DRIVER_PROBE_DIR}/probe.json"
         "${SONIC_CLONE_DRIVER_PROBE_DIR}/driver.lst"
@@ -91,6 +95,7 @@ if(SONIC_CLONE_DRIVER_PROBE_DIR AND NOT SONIC_CLONE_DRIVER_SUPPORT STREQUAL "OFF
     execute_process(COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tools/clone_driver_probe/prepare_native.py"
         --probe "${SONIC_CLONE_DRIVER_PROBE_DIR}" --game "${CMAKE_SOURCE_DIR}/game"
+        --rom "${_s2_original_rom}"
         --engine "${RECOMP_ROOT}" --output "${SONIC_GENERATION_GAME}"
         --music-program "${SONIC_MUSIC_DRIVER_PROGRAM_DIR}"
         COMMAND_ERROR_IS_FATAL ANY)

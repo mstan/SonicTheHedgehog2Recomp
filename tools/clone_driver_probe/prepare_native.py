@@ -25,6 +25,7 @@ def main():
     for name in ("probe", "game", "engine", "output"):
         p.add_argument("--" + name, type=Path, required=True)
     p.add_argument("--music-program",type=Path)
+    p.add_argument("--rom",type=Path,help="Original verified ROM (defaults to the game's sonic2.bin)")
     a = p.parse_args()
     probe, game, engine, out = (getattr(a, k).resolve() for k in ("probe", "game", "engine", "output"))
     if any(out.is_relative_to(x) or x.is_relative_to(out) for x in (probe,game,engine)):
@@ -32,7 +33,7 @@ def main():
     marker=out / ".sonic2-clone-generation"
     if out.exists() and not marker.is_file() and any(out.iterdir()):
         p.error("output must be new, empty or previously prepared by this tool")
-    rom = (game / "sonic2.bin").read_bytes()
+    rom = (a.rom if a.rom else game / "sonic2.bin").read_bytes()
     if len(rom) != 0x100000 or zlib.crc32(rom) != 0x7B905383:
         p.error("native generation requires the original Sonic 2 JUE REV01 ROM")
     info = json.loads((probe / "probe.json").read_text())
