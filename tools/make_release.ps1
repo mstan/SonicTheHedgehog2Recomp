@@ -17,7 +17,7 @@ Steps:
      netplay ON;
   2. build the native target (skip with -NoBuild to package an existing tree);
   3. stage the exe, SDL2.dll, assets/, LICENSE, THIRD-PARTY-LICENSES.md and
-     README.txt, then walk the real PE import graph and deploy the MSVC
+     README.txt, then walk the real PE import graph and deploy the MinGW
      runtime app-locally, so the zip starts on a machine without the VC++
      redistributable. Any non-OS import left unresolved fails the release;
   4. hand the allowlist to segagenesisrecomp\tools\package_release.py, which
@@ -34,12 +34,14 @@ param(
   [string]$BuildDir = 'build-release-windows',
   [switch]$NoBuild,
   [switch]$NoNetplay,
-  [int]$Jobs = 0
+  [int]$Jobs = 3,
+  [string]$Rom = '',
+  [string]$Python = 'python'
 )
 
 $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 turns any native stderr line into a terminating error
-# under 'Stop' (cmake warnings, MSBuild notes). Native calls go through
+# under 'Stop' (cmake warnings, compiler notes). Native calls go through
 # this wrapper and are judged by their exit code instead.
 function Invoke-Native([string]$Exe, [string[]]$Arguments) {
   $prev = $ErrorActionPreference
@@ -58,7 +60,6 @@ $engine = if ($env:GENESIS_RECOMP_ROOT) { $env:GENESIS_RECOMP_ROOT }
 foreach ($req in @(
     @((Join-Path $engine 'runner\main.c'), "engine not initialized at $engine; run 'git submodule update --init --recursive'"),
     @((Join-Path $root 'recomp-ui\recomp_ui.cmake'), "recomp-ui is not initialized; run 'git submodule update --init --recursive'"),
-    @((Join-Path $root 'game\sonic2.bin'), 'owner ROM missing: place Sonic the Hedgehog 2 (World) (Rev A) at game\sonic2.bin (generation input; never packaged)'),
     @((Join-Path $engine 'tools\package_release.py'), "package_release.py missing under $engine\tools"))) {
   if (-not (Test-Path -LiteralPath $req[0])) { throw $req[1] }
 }
@@ -73,36 +74,22 @@ if (-not $NoNetplay) {
 $build = Join-Path $root $BuildDir
 
 # --- 1-2. configure + build -------------------------------------------------
-$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-if (-not (Test-Path -LiteralPath $vswhere)) { throw "vswhere.exe not found: $vswhere" }
-$vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
-if (-not $vs) { throw 'no Visual Studio installation with the x64 C++ toolset found' }
-$cmake = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-if (-not (Test-Path -LiteralPath $cmake)) { $cmake = (Get-Command cmake -ErrorAction Stop).Source }
-
+if (-not $Rom) { $Rom = Join-Path $root 'game/sonic2.bin' }
 if (-not $NoBuild) {
-  # Quote every -D: PowerShell rewrites an unquoted -DX=0.8.2 into "0".
-  $cfg = @('-S', $root, '-B', $build, '-G', 'Visual Studio 17 2022', '-A', 'x64',
-    '-DSONIC_REVERSE_DEBUG=OFF', '-DGEN_ENABLE_TRACE=OFF', '-DGEN_DEV_TRACE=OFF',
-    '-DBUILD_TESTING=OFF',
-    "-DGENESISRECOMP_NETPLAY=$(if ($NoNetplay) { 'OFF' } else { 'ON' })")
-  if ($env:GENESIS_RECOMP_ROOT) { $cfg += "-DGENESIS_RECOMP_ROOT=$env:GENESIS_RECOMP_ROOT" }
-  Write-Host "[1/4] configure $BuildDir"
-  Invoke-Native $cmake $cfg | Out-Host
-  if ($LASTEXITCODE -ne 0) { throw "configure failed ($LASTEXITCODE)" }
-  Write-Host "[2/4] build $target"
-  $bld = @('--build', $build, '--config', 'Release', '--target', $target)
-  if ($Jobs -gt 0) { $bld += @('--parallel', "$Jobs") }
-  Invoke-Native $cmake $bld | Out-Host
-  if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
+  $netplay = if ($NoNetplay) { 'OFF' } else { 'ON' }
+  & "$engine/tools/build_windows.ps1" -ProjectRoot $root -BuildDir $build -Rom @($Rom) `
+    -Prefix @('sonic2') -Target @($target) -Profile release -Python $Python -EngineRoot $engine -Jobs $Jobs `
+    -CMakeArgs @("-DGENESISRECOMP_NETPLAY=$netplay")
 }
+. "$engine/tools/release/GenesisRelease.ps1"
+Assert-GenesisReleaseBuild -BuildDir $build
 
 $versionFile = Join-Path $build 'sonic2_version.txt'
 if (-not (Test-Path -LiteralPath $versionFile)) { throw "$versionFile missing; configure $BuildDir first (drop -NoBuild)" }
 $Version = (Get-Content -LiteralPath $versionFile -TotalCount 1).Trim()   # derived from git by CMakeLists.txt
 Write-Host "      version: $Version"
 
-$outDir = Join-Path $build 'Release'
+$outDir = Join-Path $build 'bin'
 $exe = Join-Path $outDir "$target.exe"
 $assets = Join-Path $outDir 'assets'
 if (-not (Test-Path -LiteralPath $exe)) { throw "release executable missing: $exe" }
@@ -113,11 +100,6 @@ $exeText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
 if (-not $NoNetplay -and -not $exeText.Contains($Version)) {
   throw "$exe is not stamped with version '$Version'; rebuild without -NoBuild"
 }
-$cache = Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt')
-foreach ($want in @('SONIC_REVERSE_DEBUG:BOOL=OFF', 'GEN_ENABLE_TRACE:BOOL=OFF', 'GEN_DEV_TRACE:BOOL=OFF')) {
-  if (-not ($cache -contains $want)) { throw "$BuildDir is not a prod configuration (missing $want)" }
-}
-
 # --- 3. runtime closure -----------------------------------------------------
 Write-Host '[3/4] resolve runtime DLL closure'
 . "$engine/tools/release/GenesisRelease.ps1"

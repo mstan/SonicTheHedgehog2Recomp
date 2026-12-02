@@ -84,6 +84,14 @@ done
 case "$CONFIG" in prod) FLAGS=( "${PROD_CMAKE_FLAGS[@]}" );; debug) FLAGS=( "${DEBUG_CMAKE_FLAGS[@]}" );;
   *) echo "--config must be prod or debug (got '$CONFIG')" >&2; exit 2;; esac
 
+# Packaging always uses the optimized engine profile; local builds stay quick.
+if [ "$DO_PACKAGE" = 1 ] && [ "$CONFIG" = debug ]; then
+  echo 'Debug builds cannot be packaged; use --no-package for local development.' >&2; exit 2
+fi
+PROFILE=quick
+[ "$DO_PACKAGE" = 0 ] || PROFILE=release
+FLAGS+=( -DGENESIS_BUILD_PROFILE="$PROFILE" -DGENESIS_EXECUTION_PROFILE=hle )
+
 cd "$REPO"
 
 # Engine root resolves exactly as CMakeLists.txt does.
@@ -136,6 +144,7 @@ echo "      ELF: $BIN ($(du -h "$BIN" | cut -f1))"
 [ "$NETPLAY" = OFF ] || grep -aqF "$VERSION" "$BIN" || { echo "ERROR: $BIN is not stamped with version '$VERSION'" >&2; exit 1; }
 
 if [ "$DO_PACKAGE" = "0" ]; then echo "      (--no-package) done."; exit 0; fi
+cmake -DGENESIS_RELEASE_BUILD_DIR="$BUILD" -P "$ENGINE/cmake/GenesisRequireRelease.cmake"
 
 echo "[3/4] package AppImage"
 mkdir -p "$OUT"

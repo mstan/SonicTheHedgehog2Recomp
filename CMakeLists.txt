@@ -86,12 +86,6 @@ add_compile_definitions(S3_ROM_IMPORT_SOURCE="tools/import_sound_donor.py")
 # day-to-day Sonic 2 bring-up (the rdb_* TCP commands / WRAM-write ring depend
 # on it). Build a stripped shipping binary with -DSONIC_REVERSE_DEBUG=OFF
 # (package_release.py does this).
-option(SONIC_REVERSE_DEBUG
-    "Enable Tier-1 reverse-debugger hooks (WRAM-write ring, rdb_* TCP cmds) and \
-the oracle's Tier-3 per-instruction capture. OFF = stripped native build."
-    ON)
-option(GEN_DEV_TRACE
-    "Compile the dev chip/snd trace rings + dumps (NEVER in release builds)" OFF)
 
 set(SDL2_BUNDLED "${RUNNER_ROOT}/external/SDL2/SDL2-2.28.5")
 # SDL2 discovery. Windows pins the bundled VC devel package: without
@@ -153,8 +147,6 @@ genesisrecomp_add_generated_sources(
 # Prod-vs-debug TCP strip (see SonicTheHedgehogRecomp/CMakeLists.txt). ON keeps
 # the cmd_server TCP listener + frame_snapshots ring; OFF (release) swaps the
 # no-op stub and drops frame_snapshots so the shipped binary opens no port.
-option(GEN_ENABLE_TRACE
-    "Build the TCP cmd server + observability rings (frame_snapshots). OFF for release." ON)
 string(SHA256 _state_id "${_state_fingerprint};${CMAKE_CXX_COMPILER_ID};${CMAKE_CXX_COMPILER_VERSION};${SONIC_REVERSE_DEBUG};${GEN_DEV_TRACE};${GEN_ENABLE_TRACE};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${CMAKE_C_FLAGS_RELEASE};${CMAKE_CXX_FLAGS_RELEASE}")
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/sonic2_state_build.h"
     CONTENT "#define SONIC2_STATE_BUILD_ID \"${_state_id}\"\n")
