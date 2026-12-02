@@ -70,6 +70,12 @@ file(GLOB_RECURSE _state_inputs CONFIGURE_DEPENDS
     "${RECOMP_ROOT}/external/z80-recomp-core/*.c" "${RECOMP_ROOT}/external/z80-recomp-core/*.h"
     "${RECOMP_ROOT}/recompiler/src/*.c" "${RECOMP_ROOT}/recompiler/src/*.h")
 list(FILTER _state_inputs EXCLUDE REGEX "/(generated|s2disasm|external/SDL2)/")
+list(APPEND _state_inputs
+    "${RECOMP_ROOT}/tools/z80/prepare.py" "${RECOMP_ROOT}/tools/z80/z80_recompile.c"
+    "${RECOMP_ROOT}/external/z80-recomp-core/src/z80_codegen.c"
+    "${RECOMP_ROOT}/external/z80-recomp-core/include/z80_ops.h")
+file(GLOB_RECURSE _z80_recipe_inputs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/game/z80.json" "${CMAKE_SOURCE_DIR}/game/*/z80.json")
+list(APPEND _state_inputs ${_z80_recipe_inputs})
 list(SORT _state_inputs)
 set(_state_fingerprint "Sonic2-state-v1;${CMAKE_C_COMPILER_ID};${CMAKE_C_COMPILER_VERSION};${CMAKE_SIZEOF_VOID_P};${CMAKE_SYSTEM_PROCESSOR}")
 foreach(_input IN LISTS _state_inputs)
@@ -142,6 +148,7 @@ include("${RECOMP_ROOT}/cmake/GenesisRecompGenerated.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/Sonic2CloneDriver.cmake")
 genesisrecomp_add_generated_sources(
     SONIC2_GENERATED_SOURCES sonic2 "${CMAKE_SOURCE_DIR}/game" sonic2.bin
+    Z80_RECIPE "${CMAKE_SOURCE_DIR}/game/z80.json"
     REVERSE_DEBUG "${SONIC_REVERSE_DEBUG}")
 
 # Prod-vs-debug TCP strip (see SonicTheHedgehogRecomp/CMakeLists.txt). ON keeps

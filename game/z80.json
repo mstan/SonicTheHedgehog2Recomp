@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "rom_sha256": [
+    "193bc4064ce0daf27ea9e908ed246d87ec576cc294833badebb590b6ad8e8f6b"
+  ],
+  "images": [
+    {
+      "segments": [
+        {
+          "kind": "saxman",
+          "offset": "0xec0e8",
+          "size": "0xf64"
+        }
+      ]
+    }
+  ],
+  "software_images": [
+    {
+      "signature": "f3ed56c3",
+      "size": "0x1e67",
+      "runtime_copies": [
+        {
+          "source": "0x66",
+          "destination": 0,
+          "size": 7
+        }
+      ]
+    }
+  ]
+}
