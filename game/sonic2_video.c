@@ -466,9 +466,9 @@ static int source_background_scroll(const S2RenderContext *r,int camera,int line
         static const unsigned mul[]={1,3,4,5,6,7,8,9};
         return -scroll_floor((int64_t)(c*16/10)*mul[row-3],16);}
     case 11: {
-        static const uint8_t heights[]={37,23,18,7,7,2,2,48,13,19,32,64,32,19,13,48,2,2,7,7,32,18,23,37};
+        const uint8_t *heights=g_rom+0xCE6Cu; /* REV01 MCZ bands, including live image mods. */
         static const uint8_t mul[]={9,8,7,5,4,3,2,1,5,7,8,9,8,7,5,1,2,3,4,5,6,7,8,9};
-        unsigned row=scroll_segment(by&511,heights,sizeof heights);
+        unsigned row=scroll_segment(by&511,heights,24);
         return -scroll_floor((int64_t)(c*16/10)*mul[row],16);}
     case 12: /* CNZ's seven-step gradient, 1/16 ripple band, then 1/8. */
         if(by<112)return -(c+scroll_floor((int64_t)(by<0?0:by/16)*(scroll_floor(c,8)-c),8));
@@ -3082,10 +3082,10 @@ static int competition_ehz_background_scroll(int camera,int line)
 }
 static int competition_mcz_background_scroll(int camera,int by)
 {
-    static const uint8_t heights[]={19,11,9,4,3,1,1,24,6,10,16,32,16,10,6,24,1,1,3,4,16,9,11,19};
+    const uint8_t *heights=g_rom+0xCF90u; /* REV01 competition bands remain cartridge data. */
     static const uint8_t scales[]={9,8,7,5,4,3,2,1,5,7,8,9,8,7,5,1,2,3,4,5,6,7,8,9};
     /* P2's extra four rows and longer first segment cancel at the split. */
-    unsigned band=scroll_segment(((unsigned)by&511u)/2,heights,sizeof heights);
+    unsigned band=scroll_segment(((unsigned)by&511u)/2,heights,24);
     return scroll_floor((int64_t)(camera*16/10)*scales[band],16);
 }
 static int competition_cnz_background_scroll(int camera,int by,unsigned player)
