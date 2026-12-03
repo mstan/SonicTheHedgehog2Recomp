@@ -16,6 +16,7 @@ target_compile_options(sonic2_sound_assets_test PRIVATE $<IF:$<C_COMPILER_ID:MSV
 add_test(NAME sonic2_sound_assets COMMAND sonic2_sound_assets_test "${CMAKE_SOURCE_DIR}/game/sonic2.bin")
 add_executable(sonic2_sound_driver_test runtime/sonic2_sound_driver_test.c
     "${S2_GAME}/sonic2_sound_driver.c" "${S2_GAME}/sonic2_sound_mods.c" "${S2_GAME}/sonic2_sound_assets.c"
+    "${RUNNER_ROOT}/sound/clone_driver_runtime.c" "${S2_SOUND_CORE}/sonic3_sound_legacy.c"
     "${RUNNER_ROOT}/host_atomic_file.c" "${CMAKE_SOURCE_DIR}/recomp-ui/src/common/sha256.c")
 target_compile_definitions(sonic2_sound_driver_test PRIVATE RECOMP_LAUNCHER=1 SDL_MAIN_HANDLED=1)
 if(S2_CLONE_PROGRAM_DIR AND NOT S2_CLONE_PROGRAM_DIR STREQUAL "S2_CLONE_PROGRAM_DIR-NOTFOUND")
@@ -109,6 +110,7 @@ add_executable(sonic2_music_test runtime/sonic2_music_test.c
     "${S2_SOUND_CORE}/sonic3_sound_assets.c" "${S2_SOUND_CORE}/sonic3_sound_legacy.c"
     "${S2_SOUND_CORE}/sonic3_sound_sequences.c" "${S2_SOUND_CORE}/sonic3_sound_pcm.c"
     "${S2_SOUND_CORE}/sonic3_prototype_pcm.c" "${S2_GAME}/sonic2_sound_assets.c"
+    "${RUNNER_ROOT}/sound/clone_driver_runtime.c"
     "${RUNNER_ROOT}/host_atomic_file.c" "${CMAKE_SOURCE_DIR}/recomp-ui/src/common/sha256.c")
 target_include_directories(sonic2_music_test PRIVATE "${S2_GAME}" "${S2_GAME}/music"
     "${RUNNER_ROOT}" "${RUNNER_ROOT}/include" "${RUNNER_ROOT}/video" "${RUNNER_ROOT}/audio"
