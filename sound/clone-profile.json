@@ -79,5 +79,20 @@
   ],
   "software_tables": {
     "sound/Sound IDs.asm": "bgm__First = 1\nbgm__End = $1F\nbgm_ExtraLife = $18\nsfx__First = $20\nsfx__End = $70\nsfx_Ring = $35\nsfx_RingLeft = $4E\nspec__First = $71\nspec__End = $70\nflg__First = $F9\nflg__End = $FF\nbgm_Fade = $FB\nsfx_Stop = $FA\n"
-  }
+  },
+  "runtime_tables": [
+    {
+      "label": "FMFrequencies",
+      "segments": [{"rom_offset": 1332, "words": 96, "byte_order": "little"}]
+    },
+    {
+      "label": "PSGFrequencies",
+      "segments": [
+        {"rom_offset": 857, "words": 12, "byte_order": "little", "multiplier": 2, "clamp": 1023, "adjustments": {"9": 1}},
+        {"rom_offset": 857, "words": 69, "byte_order": "little"},
+        {"rom_offset": 971, "words": 1, "byte_order": "little", "divisor": 2},
+        {"zero_bytes": 4}
+      ]
+    }
+  ]
 }
