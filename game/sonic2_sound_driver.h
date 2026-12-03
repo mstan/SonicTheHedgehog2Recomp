@@ -14,6 +14,7 @@ int s2_sound_hook(uint32_t pc);
 int s2_sound_dispatch_miss(uint32_t pc);
 int s2_sound_available(void);
 int s2_sound_uses_rom(void);
+/* Effective selection; an unavailable build preserves the saved preference. */
 int s2_sound_selected(void);
 int s2_sound_active(void);
 /* Audition status: 1 playing, 0 finished, -1 unavailable on this backend. */
