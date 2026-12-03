@@ -17,8 +17,8 @@ Drowning, bosses, title, credits, Super Sonic, and the Chaos Emerald
 jingle. Applicable rows also offer Sonic 1, Sonic 3, Sonic & Knuckles, and
 November 1993 Sonic 3 prototype arrangements. Sonic CD's US soundtrack is
 available for Game Over, Act Clear, Invincibility, Boss and Final Boss. Both boss
-selectors share the same recording. Re-import an older three-event CD library
-to add Boss; the existing recordings are retained. Super Sonic and
+selectors share the same recording. Choose your supported original Sonic CD US
+disc; the game prepares its music automatically. Super Sonic and
 Invincibility remain separate choices.
 
 September 14, 1992 prototype choices are available for Credits and Emerald

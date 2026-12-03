@@ -98,8 +98,8 @@ and restart to apply changes. Disable these sections and Clone Driver before
 netplay. Current-build save states, rewind and replay retain the selected
 music configuration and CD playback clock. See docs/EVENT_MUSIC.md.
 
-Re-importing a supported Sonic CD US disc adds Boss music to older imports
-while retaining their existing recordings.
+Choose your supported original Sonic CD US disc. Its event and boss music is
+prepared automatically.
 
 Supply your own supported donor ROMs or CD media. May 17 Sonic 3C credits,
 September 14 prototype
