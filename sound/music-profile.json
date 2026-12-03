@@ -6,5 +6,20 @@
   "legacy_psg_period": true,
   "legacy_gloop": true,
   "sound_ids": "sound_ids.asm",
-  "abi": "modern"
+  "abi": "modern",
+  "runtime_tables": [
+    {
+      "label": "FMFrequencies",
+      "segments": [{"rom_offset": 1334, "words": 256, "byte_order": "little", "cycle_words": 12, "index_bias": -1, "index_mask": 255, "cycle_or_shift": 11}]
+    },
+    {
+      "label": "PSGFrequencies",
+      "segments": [
+        {"rom_offset": 857, "words": 12, "byte_order": "little", "multiplier": 2, "clamp": 1023, "adjustments": {"9": 1}},
+        {"rom_offset": 857, "words": 69, "byte_order": "little"},
+        {"rom_offset": 971, "words": 1, "byte_order": "little", "divisor": 2},
+        {"zero_bytes": 4}
+      ]
+    }
+  ]
 }

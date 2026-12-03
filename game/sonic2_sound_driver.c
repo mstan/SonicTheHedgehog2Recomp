@@ -16,6 +16,8 @@
 #ifdef S2_CLONE_ASSETS_FROM_ROM
 #include "sonic2_sound_assets.h"
 #include "sonic2_clone_program.h"
+#include "sonic3_sound_legacy.h"
+#include "smps_ids.h"
 #endif
 #endif
 
@@ -232,6 +234,12 @@ void s2_sound_post_reset(void)
 #ifdef S2_CLONE_ASSETS_FROM_ROM
     const S2SoundAssetLayout layout={S2_CLONE_MUSICINDEX,S2_CLONE_SOUNDINDEX,S2_CLONE_SPECSOUNDINDEX,S2_CLONE_PSG_INDEX,S2_CLONE_SAMPLE_TABLE};
     memcpy(g_rom+S2_CLONE_LOAD_ADDRESS,s2_clone_program,sizeof s2_clone_program);
+    S3LegacySource frequencies;
+    if(!s3_legacy_music_source(g_rom,0x100000,S3_DONOR_S2,0,&frequencies) ||
+       !s2_clone_program_bind_runtime(g_rom+S2_CLONE_LOAD_ADDRESS,sizeof s2_clone_program,
+                                     frequencies.z80,frequencies.zsize)) {
+        fprintf(stderr,"[sound-driver] Unable to prepare ROM sound frequency tables\n");exit(1);
+    }
     if(!s2_sound_build_assets(g_rom,0x100000,g_rom,0x400000,&layout,error,sizeof error)) {
         fprintf(stderr,"[sound-driver] %s\n",error);exit(1);
     }
