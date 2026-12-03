@@ -12,6 +12,30 @@
           "size": "0xf64"
         }
       ]
+    },
+    {
+      "segments": [
+        {
+          "kind": "raw",
+          "offset": "0x2ca",
+          "size": "0x26"
+        }
+      ]
+    },
+    {
+      "segments": [
+        {
+          "kind": "raw",
+          "offset": "0x2ca",
+          "size": "0x26"
+        },
+        {
+          "kind": "raw",
+          "offset": "0x2ee",
+          "size": 1,
+          "destination": 0
+        }
+      ]
     }
   ],
   "software_images": [
