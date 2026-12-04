@@ -2,25 +2,19 @@
 
 > A native static recompilation of Sonic the Hedgehog 2 (Sega Genesis/Mega Drive). Supply your own supported ROM.
 
-## Opt-in Enhancements
+# Opt-in Enhancements
 
 ## Optional Sound Driver
 
-**Mods -> Audio -> Clone Driver + Mega PCM** enables an experimental alternate
-sound driver for local play. It is off by default and prepares music and sounds
-automatically from your verified Sonic 2 ROM. See
-[sound driver setup and build notes](docs/SOUND_DRIVER_MODS.md).
+**Mods -> Audio -> Clone Driver + Mega PCM** enables an alternate sound driver for local play.
+See [sound driver setup and build notes](docs/SOUND_DRIVER_MODS.md) for more info.
 
-**Mods -> Sound** offers separate **Shared Themes**, **Sonic 2 Campaign**, and
-**2-Player Competition** sections. Choose Stock or a supported game
-arrangement for each stage theme. See [music choices and donor setup](docs/EVENT_MUSIC.md).
+**Mods -> Sound** offers separate **Common Themes**, **Sonic 2 Campaign**, and
+**2-Player Competition** sections. Options for each theme include Default, a supported game arrangement, or user-imported audio. See [music choices and donor setup](docs/EVENT_MUSIC.md) for more info.
 
-**Mods -> Presentation -> High refresh rate** offers 120 Hz, 144 Hz and Display
-refresh interpolation with either sound driver. Supported camera and actor
-movement includes imported characters and party overlays; unsafe scenes use
-completed images.
-This adds one tick of visual latency while simulation and audio keep their
-original rate.
+**Mods -> Presentation -> High refresh rate** offers 120 Hz, 144 Hz, and Display
+refresh rate interpolation.
+This adds one tick of visual latency while simulation and audio keep their original rate.
 
 ## Save states
 
@@ -35,8 +29,7 @@ Files are
 Levels, paused gameplay and special stages are supported;
 menus/loading/results are not save points.
 
-Keep the matching build and character/mod/video setup. Incompatible or damaged
-save states are rejected before changing the game.
+Keep the matching build and character/mod/video setup. Incompatible or damaged save states are rejected before changing the game.
 Campaign SRAM remains the portable zone/act save format.
 Campaign quickstates must use the same selected campaign path; they rewind
 only the active slot, without overwriting other slots or immediately writing
@@ -44,36 +37,10 @@ SRAM. These features are local-only.
 
 ## Optional Sonic 3-style save menu
 
-In **Mods -> S3&K**, enable **Sonic 3-style Save Menu** and select your
-supported Sonic 3 & Knuckles ROM.
+Enabling **Mods -> S3&K -> Sonic 3-style Save Menu** allows for SRAM saving capabilities and uses a Sonic 3 & Knuckles-style Data Select menu as a front end.
 
-Choose **1 PLAYER** on the title screen for eight save files, **No Save**, and
-**Delete**. Files retain the zone and act, Chaos Emeralds, completion, and P1's
-lives/continues at campaign checkpoints. Completed files use Up/Down to choose
-any of the 20 acts (including Metropolis Act 3), cycling through CLEAR and
-Emerald Hill through Death Egg, and
-keep newly earned Emeralds. Portraits show the current Options roster; actual
-characters come from Options. Left/Right selects a card, A/C/Start opens it,
-and B returns. Delete uses Robotnik's Yes/No sign: Left confirms, Right or B
-cancels; A/C/Start also confirms.
-
-Occupied cards use numbered `ZONE 01` through `ZONE 11` captions and thumbnails
-decoded from your Sonic 2 ROM. There are no stage-name, act, file-number or
-character-arrow labels. A completed card starts with TV static and `CLEAR`;
-Up/Down picks a replay act and reveals its image. Cycling past either end returns
-to CLEAR; changing cards resets the temporary choice. Opening CLEAR without
-choosing resumes the file's stored destination. No extracted artwork is bundled.
-Changing cards or replay acts plays native Sonic 2 menu feedback inspired by
-Sonic 3; idle and blocked selections stay silent.
-
-The bottom lives/continue icons always depict Sonic, independent of Options.
-Counters are saved with act/zone progress, Emerald awards and completion, not
-on every frame or life change. Loading restores those checkpoint values; a
-zero-life checkpoint restarts with three lives. No Save keeps native 3/0 defaults.
-Older version-1 campaign files load with 3 lives and 0 continues. The next changed
-checkpoint writes version 2, preserving the previous file as `.bak`; merely
-opening an old file does not rewrite it. All seven Emeralds appear only when all
-seven were collected: completion and Emerald collection are separate flags.
+Choose **1 PLAYER** on the title screen to access the Data Select menu. Save slots retain the zone and act, Chaos Emeralds, campaign completion, and P1's
+lives/continues at campaign checkpoints.
 
 The mod's **Campaign SRAM** picker selects an existing Sonic 2 campaign save
 anywhere on disk. Saves load from and write back to that selected file, with a
@@ -201,12 +168,6 @@ expands object spawning/culling and ring visibility, anchors the gameplay HUD
 to the screen, and keeps the selected canvas through title cards and fades.
 Adaptive follows live window resizing without a 32:9 cap; the practical
 limits are texture size, memory, and rendering cost.
-
-While enabled, the mod also gives level simulation extra CPU
-headroom so the wider active object range does not inherit the original
-hardware's slowdown. Physics still advances once per VBlank; music, DMA,
-interrupts and display timing retain their normal clocks. Disabling the mod
-restores native CPU timing.
 
 For development, `--widescreen fit`, `--widescreen 32:9`, and
 `--widescreen off` override the saved selection. `--widescreen stage` requests
