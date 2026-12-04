@@ -2,6 +2,7 @@
 #include "sonic2_music.h"
 #include "sonic2_cd_themes.h"
 #include "sonic3_sound_legacy.h"
+#include "sonic2_sound_profile.h"
 #include "host_atomic_file.h"
 #include "sha256.h"
 #include <SDL2/SDL.h>
@@ -53,7 +54,7 @@ static int wav_loop(const uint8_t *p,size_t n,unsigned rate,unsigned *frames,uns
 }
 /* Genesis VGM commands only. Verify every boundary, DAC read and loop before
  * asking a synthesizer to run untrusted data. A loop must advance audio time. */
-static int vgm_scan(const uint8_t *data,size_t size,unsigned *frames,unsigned *loop,uint32_t *voices,uint8_t *psg_copy)
+static int vgm_scan(const uint8_t *data,size_t size,unsigned *frames,unsigned *loop,uint32_t *voices)
 {
  if(size<=0x40||memcmp(data,"Vgm ",4))return 0;
  unsigned version=le32(data+8);if(version<0x100||version>0x171)return 0;
@@ -63,7 +64,6 @@ static int vgm_scan(const uint8_t *data,size_t size,unsigned *frames,unsigned *l
  if(pc<0x40||pc>=end||(repeat&&(repeat<pc||repeat>=end)))return 0;
  uint64_t samples=0,loop_time=0;unsigned bank=0,at=0,latch=0,dac=0;int loop_seen=0;
  uint32_t active=0;
- if(psg_copy){memcpy(psg_copy,data,size);memset(psg_copy+0x10,0,4);memset(psg_copy+0x2c,0,8);if(version<0x110)put32(psg_copy+8,0x110);}
  while(pc<end){
   if(pc==repeat){loop_seen=1;loop_time=samples;}
   unsigned op=data[pc++],bytes=0,wait=0;
@@ -92,7 +92,6 @@ static int vgm_scan(const uint8_t *data,size_t size,unsigned *frames,unsigned *l
    if(op==0x52&&reg==0x28&&(value&0xf0)){
     unsigned ch=value&7;if(ch<3)active|=1u<<ch;else if(ch>=4&&ch<=6&&!(ch==6&&dac))active|=1u<<(ch-1);
    }
-   if(psg_copy){psg_copy[pc-1]=0x61;psg_copy[pc]=psg_copy[pc+1]=0;}
   }
   pc+=bytes;samples+=wait;
   if(samples>44100u*1800u)return 0;
@@ -100,9 +99,9 @@ static int vgm_scan(const uint8_t *data,size_t size,unsigned *frames,unsigned *l
  return 0;
 }
 static int vgm_info(const uint8_t *data,size_t size,unsigned *frames,unsigned *loop)
-{return vgm_scan(data,size,frames,loop,NULL,NULL);}
-uint32_t s2_custom_vgm_channels(const uint8_t *data,size_t size,uint8_t *psg_copy)
-{unsigned frames,loop;uint32_t voices=0;return vgm_scan(data,size,&frames,&loop,&voices,psg_copy)?voices:0;}
+{return vgm_scan(data,size,frames,loop,NULL);}
+uint32_t s2_custom_vgm_channels(const uint8_t *data,size_t size)
+{unsigned frames,loop;uint32_t voices=0;return vgm_scan(data,size,&frames,&loop,&voices)?voices:0;}
 static uint8_t *read_file(const char *path,size_t *size)
 {
  FILE *f=fopen(path,"rb");if(!f)return NULL;
@@ -115,7 +114,7 @@ static int convert_smps(unsigned track,const uint8_t *data,size_t bytes,uint8_t 
 {
  if(bytes<6||bytes>=0x8000)return 0;
  S3LegacySource *source=calloc(1,sizeof *source);if(!source)return 0;
- source->rom=data;source->size=bytes;source->high=(uint32_t)bytes;source->env_count=13;source->require_restore=track==S2_THEME_LIFE;
+ source->rom=data;source->size=bytes;source->high=(uint32_t)bytes;source->env_count=13;source->require_restore=track==S2_THEME_LIFE;source->profile=&s2_sound_profile;
  uint8_t drums[128]={0};int n=s3_legacy_song(source,out,capacity,0,NULL,drums,error,error_size);
  for(unsigned i=18;i<128;i++)if(drums[i])n=0;
  free(source);return n;
@@ -159,7 +158,7 @@ int s2_custom_import(unsigned t,const char *source,char *error,size_t capacity,
 {
  if(t>=S2_MUSIC_COUNT||!source||!*root)return 0;
  char compiled[1024];const char *extension=strrchr(source,'.');
- if(extension&&!SDL_strcasecmp(extension,".s2music")){snprintf(error,capacity,"Select the original WAV, VGM, BIN or ASM source.");return 0;}
+ if(extension&&!SDL_strcasecmp(extension,".s2music")){snprintf(error,capacity,"Select the original WAV, VGM/VGZ, BIN or ASM source.");return 0;}
  if(extension&&!SDL_strcasecmp(extension,".asm")){
   if(!s2_custom_assemble(source,s2_theme_ids[t],settings_file,compiled,error,capacity,progress,user))return 0;
   source=compiled;
@@ -167,6 +166,19 @@ int s2_custom_import(unsigned t,const char *source,char *error,size_t capacity,
  size_t n=0;uint8_t *raw=read_file(source,&n),*payload=NULL;size_t bytes=0;
  unsigned kind=0,frames=0,loop=0;int ok=0;
  if(!raw){snprintf(error,capacity,"Unable to read music (64 MiB maximum).");return 0;}
+ int is_vgm=n>=4&&!memcmp(raw,"Vgm ",4);
+ if((raw[0]==0x1f&&raw[1]==0x8b)||(is_vgm&&!vgm_info(raw,n,&frames,&loop))){
+  free(raw);
+  if(!s2_custom_normalize_vgm(source,s2_theme_ids[t],settings_file,compiled,error,capacity,progress,user))return 0;
+  raw=read_file(compiled,&n);
+  remove(compiled);
+  if(!raw||!vgm_info(raw,n,&frames,&loop)){
+   free(raw);
+   if(error&&capacity)snprintf(error,capacity,"Unable to read the prepared Genesis VGM.");
+   return 0;
+  }
+  is_vgm=1;
+ }
  if(progress)progress(user,0.25f,"Preparing your custom music...");
  if(n>=12&&!memcmp(raw,"RIFF",4)&&!memcmp(raw+8,"WAVE",4)){
   SDL_AudioSpec spec;Uint8 *wave=NULL;Uint32 length=0;
@@ -184,7 +196,7 @@ int s2_custom_import(unsigned t,const char *source,char *error,size_t capacity,
     }else bytes=(size_t)frames*4;
    }
   }
- }else if(n>=0x40&&!memcmp(raw,"Vgm ",4)&&vgm_info(raw,n,&frames,&loop)){
+ }else if(is_vgm){
   Music_Emu *emu=NULL;
   if(!gme_open_data(raw,(long)n,&emu,44100)){
    gme_ignore_silence(emu,1);gme_set_autoload_playback_limit(emu,0);
@@ -208,7 +220,7 @@ int s2_custom_import(unsigned t,const char *source,char *error,size_t capacity,
   }
  }
  free(payload);free(raw);
- if(!ok&&error&&capacity&&!*error)snprintf(error,capacity,"Use WAV, VGM, or Sonic 1 68K SMPS BIN/ASM with Sonic 2 PSG envelopes and DAC notes.");
+ if(!ok&&error&&capacity&&!*error)snprintf(error,capacity,"Use WAV, VGM/VGZ, or Sonic 1 68K SMPS BIN/ASM with Sonic 2 PSG envelopes and DAC notes.");
  if(ok&&progress)progress(user,1,"Custom music imported. Restart to apply.");return ok;
 }
 int s2_custom_build(unsigned t,const S3SoundLayout *l,uint8_t *bank,size_t cap,uint32_t *used,char *error,size_t capacity)

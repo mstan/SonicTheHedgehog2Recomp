@@ -75,7 +75,7 @@ int s2_resource_set(unsigned i, const char *path)
     if (!rom) { fclose(f); return fail(i, "Cannot allocate donor verification buffer"); }
     size_t got = fread(rom, 1, size, f); int extra = fgetc(f), io = ferror(f); fclose(f);
     if (got != size || extra != EOF || io) {
-        free(rom); return fail(i, "Wrong donor size; expected an unheadered, big-endian .bin/.md ROM");
+        free(rom); return fail(i, "Wrong donor size. Select an unheadered, big-endian .bin, .md, .gen or .68k file.");
     }
     /* Qualified Sega Classics Steam image: only the locked-on S3 region
      * byte differs. Verify the complete canonical buffer after normalizing

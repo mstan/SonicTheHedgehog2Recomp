@@ -11,8 +11,12 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import time
-from run_sonic1_custom_video import command
+
+sys.path.insert(0, str(Path(os.environ.get('GENESIS_RECOMP_ROOT',
+    Path(__file__).resolve().parents[2] / 'segagenesisrecomp')) / 'tools'))
+from genesis_tcp import command
 from run_sonic2_custom_video import timeline
 
 

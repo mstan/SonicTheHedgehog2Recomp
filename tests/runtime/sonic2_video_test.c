@@ -3,7 +3,11 @@
 
 uint8_t g_ram[65536],g_rom[0x400000];
 M68KState g_cpu;
-uint32_t s2_runtime_stage_layout(unsigned zone,unsigned act) { (void)zone;(void)act;return 0; }
+static S2StagePlacementView campaign_test_layout;
+S2StagePlacementView s2_runtime_stage_layout(unsigned zone,unsigned act)
+{ return zone==12 && act==0?campaign_test_layout:(S2StagePlacementView){0}; }
+const S2EndingFrame *s2_runtime_ending_frame(unsigned map,unsigned frame)
+{ (void)map;(void)frame;return NULL; }
 #if OWN_BACKEND
 GenesisMachine g_machine;
 #endif
@@ -41,6 +45,7 @@ const uint8_t *s2_runtime_ui_font(void) {return ui_font;}
 const uint8_t *s2_runtime_title_font(void) {return title_font;}
 const S2KnucklesArt *s2_resource_knuckles_art(void) { return hud_available?&hud_art:NULL; }
 static int online,local_player,item_owner;
+static unsigned local_view_players;
 static int shadow_item_owner;
 int s2_runtime_knuckles_item(unsigned o) { return item_owner && o==0xD180; }
 int s2_runtime_amy_item(unsigned o) { return amy_item_owner && o==0xD180; }
@@ -49,6 +54,9 @@ static int positions[4][2];
 int genesis_netplay_active(void){return online;}
 int genesis_netplay_local_player(void){return local_player;}
 int s2_runtime_campaign_online(void){return online && !ram16(0xFFD8) && (g_ram[0xF600]&127)==12;}
+int s2_runtime_campaign_independent(void){return s2_runtime_campaign_online() || local_view_players>1;}
+unsigned s2_runtime_local_view_players(void)
+{return !online && g_ram[0xF600]==12 && !ram16(0xFFD8)?local_view_players:0;}
 int s2_runtime_player_position(unsigned p,int *x,int *y)
 {if(p>=4)return 0;*x=positions[p][0];*y=positions[p][1];return 1;}
 void s2_runtime_published_actors(S2RuntimeActors *out)
@@ -62,13 +70,16 @@ void s2_runtime_published_actors(S2RuntimeActors *out)
 }
 void s2_options_overlay(const GVDP *v,int line,uint32_t *out,int width)
 { (void)v; (void)line; (void)out; (void)width; }
+void s2_runtime_overlay(const GVDP *v,int line,uint32_t *out,int width)
+{ (void)v; (void)line; (void)out; (void)width; }
+void s2_runtime_overlay_view(const GVDP *v,int line,uint32_t *out,int width)
+{ (void)v; (void)line; (void)out; (void)width; }
+static const uint32_t *test_native_row(void *ctx) { return ctx; }
 void s2_runtime_presentation_capture(S2RuntimePresentation *out)
 { memset(out,0,sizeof *out); }
-int s2_runtime_presentation_matches(const S2RuntimePresentation *a,const S2RuntimePresentation *b)
-{ (void)a;(void)b;return 1; }
 void s2_runtime_presentation_row(const S2RuntimePresentation *a,const S2RuntimePresentation *b,
-                                double phase,const GVDP *v,int line,uint32_t *out,int width)
-{ (void)a;(void)b;(void)phase;(void)v;(void)line;(void)out;(void)width; }
+                                unsigned actors,double phase,const GVDP *v,int line,uint32_t *out,int width)
+{ (void)a;(void)b;(void)actors;(void)phase;(void)v;(void)line;(void)out;(void)width; }
 void glue_poke8(uint32_t a,uint8_t v){g_ram[a&65535]=v;}
 void glue_poke16(uint32_t a,uint16_t v){glue_poke8(a,v>>8);glue_poke8(a+1,v);}
 void glue_poke32(uint32_t a,uint32_t v){glue_poke16(a,v>>16);glue_poke16(a+2,v);}
@@ -109,8 +120,8 @@ static void clamped_background_alignment_test(void)
             v.reg[12]=1;v.reg[13]=0x3F;v.reg[16]=1;v.cram[1]=0xE;v.cram[2]=0xE00;
             memset(v.vram+32,0x11,32);memset(v.vram+64,0x22,32);
             for(unsigned y=0;y<224;++y){word(v.vram,0xFC00+y*4,-camera);word(v.vram,0xFC02+y*4,-(int)(native_terms[z][c]+11));}
-            render_source_scanline(&v,0,native,320,out,796,NULL,NULL);
-            render_source_scanline(&v,40,native,320,out,796,NULL,NULL);
+            render_source_scanline(&v,0,native,320,out,796,NULL,NULL,-1);
+            render_source_scanline(&v,40,native,320,out,796,NULL,NULL,-1);
             CHECK(s_display && s_native_x==(int)camera-view_left((int)camera,796));
             /* The expanded foreground viewport owns its background origin.
              * At a clamp it no longer inherits native-camera translation. */
@@ -125,8 +136,8 @@ static void clamped_background_alignment_test(void)
                             zones[z],camera,s_left,nx,source,out[nx]);
                 CHECK(out[nx]==genesis_dac_cram_to_argb(v.cram[ink],GENESIS_DAC_NORMAL));
             }
-            render_source_scanline(&v,0,native,320,out,320,NULL,NULL);
-            render_source_scanline(&v,40,native,320,out,320,NULL,NULL);
+            render_source_scanline(&v,0,native,320,out,320,NULL,NULL,-1);
+            render_source_scanline(&v,40,native,320,out,320,NULL,NULL,-1);
             for(unsigned nx=0;nx<320;++nx) {
                 unsigned source=(nx+native_terms[z][c]+11)%512,ink=source/128%2?2:1;
                 CHECK(out[nx]==genesis_dac_cram_to_argb(v.cram[ink],GENESIS_DAC_NORMAL));
@@ -145,7 +156,7 @@ static void ending_background_extension_test(void)
     memset(v.vram+32,0x11,32);memset(v.vram+64,0x22,32);
     for(unsigned n=0;n<64;++n)word(v.vram,0xE000+n*2,n%5?1:2);
     for(unsigned x=0;x<320;++x)native[x]=0xFF123456;
-    render_source_scanline(&v,0,native,320,out,796,NULL,NULL);
+    render_source_scanline(&v,0,native,320,out,796,NULL,NULL,-1);
     for(int x=0;x<796;++x) {
         int nx=x-238;
         if(nx>=0 && nx<320)CHECK(out[x]==native[nx]);
@@ -290,7 +301,7 @@ static void ending_background_world_test(void)
     uint32_t out[796],native[320]={0};
     for(unsigned scroll=0;scroll<=11;scroll+=11) {
         for(unsigned y=0;y<224;++y)word(v.vram,0xFC02+y*4,-(int)scroll);
-        render_source_scanline(&v,0,native,320,out,796,NULL,NULL);
+        render_source_scanline(&v,0,native,320,out,796,NULL,NULL,-1);
         for(unsigned x=0;x<796;++x) {
             unsigned source=(unsigned)((int)x-238+(int)scroll)&16383u;
             unsigned ink=(source/128&1)?2:1;
@@ -302,7 +313,7 @@ static void ending_background_world_test(void)
         }
     }
     for(unsigned x=0;x<320;++x)native[x]=0xFF010203u+x;
-    render_source_scanline(&v,0,native,320,out,320,NULL,NULL);
+    render_source_scanline(&v,0,native,320,out,320,NULL,NULL,-1);
     CHECK(!memcmp(out,native,sizeof native));CHECK(configure("off"));clear_guest();
 }
 static void behind_screen_lifetime_test(void)
@@ -641,6 +652,13 @@ static void ending_plane_preview_test(void)
     capture_objects_into(&scene,796,0,NULL);CHECK(!memcmp(before,g_ram,sizeof before));
     CHECK(scene.count==1 && scene.sprites[0].x==-32 && scene.sprites[0].y==188);
     CHECK(scene.sprites[0].art==SCENE_ART_MARGIN_VIEW && !(scene.sprites[0].attr&0x800));
+    word(g_rom,0x3AFF2+14,0x2A0);
+    capture_objects_into(&scene,796,0,NULL);
+    CHECK(scene.count==1 && scene.sprites[0].art==(SCENE_ART_MARGIN_VIEW|(1+S2_NATIVE_ENDING_TAILS_PILOT)));
+    word(g_rom,0x3AFF2+14,0);
+    word(g_rom,0x3AFF2+2,20);
+    word(g_ram,0xB13C,7);capture_objects_into(&scene,796,0,NULL);
+    CHECK(scene.count==1 && (scene.sprites[0].attr&2047)==0x510);
     word(g_ram,0xB13C,0);capture_objects_into(&scene,796,0,NULL);
     CHECK(scene.count==1 && scene.sprites[0].x==-24 && scene.sprites[0].y==184);
     s_display=&scene;s_camera=s_camera_y=0;s_left=-238;
@@ -671,7 +689,7 @@ static void ending_scenery_birth_test(void)
     g_ram[0xB2E5]=4;CHECK(ending_parked_player(0xB000));
     CHECK(!ending_parked_player(0xB040));
     word(g_ram,0xB00C,1);CHECK(!ending_parked_player(0xB000));
-    word(g_ram,0xB00C,0);word(g_ram,0xF750,2);CHECK(!ending_parked_player(0xB000));
+    word(g_ram,0xB00C,0);word(g_ram,0xF750,2);CHECK(ending_parked_player(0xB000));
     clear_guest();g_ram[0xF600]=0x20;g_ram[0xB100]=0xCA;
     g_ram[0xB124]=14;g_ram[0xB134]=255;word(g_ram,0xB130,4);
     word(g_ram,0xB132,2857);word(g_ram,0xB13C,0xFF4F);
@@ -699,13 +717,16 @@ static void ending_scenery_birth_test(void)
     word(g_rom,0x11E1C,4);word(g_rom,0x11E1E,4);word(g_rom,0x11E20,1);
     memset(g_rom+0x11E22,0,8);
     word(g_rom,0x3B32C,6);word(g_rom,0x3B332,1);memset(g_rom+0x3B334,0,8);
+    g_rom[0x3B335]=12;word(g_rom,0x3B33A,-40);
     static SceneFrame scene;scene.count=0;
     ending_birth_preview(&scene,NULL,2,births,n,796);
     CHECK(scene.count==1 && scene.sprites[0].x==-74 && scene.sprites[0].y==130);
     CHECK(scene.sprites[0].art&SCENE_ART_MARGIN_VIEW);
     scene.count=0;ending_birth_preview(&scene,NULL,6,births,n,796);
-    CHECK(scene.count==1 && scene.sprites[0].x==351 && scene.sprites[0].y==91);
-    CHECK(scene.sprites[0].art&SCENE_ART_MARGIN_VIEW);
+    CHECK(scene.count==1 && scene.sprites[0].x==311 && scene.sprites[0].y==91);
+    /* This 32px cloud crosses H40's right edge before native allocation.
+     * Its whole mapping belongs to the wide view during that handoff. */
+    CHECK(!(scene.sprites[0].art&SCENE_ART_MARGIN_VIEW));
     g_ram[0xB124]=16;CHECK(!s2_ending_births(g_ram,5,again,16));
     g_ram[0xB124]=14;g_ram[0xF600]=12;CHECK(!s2_ending_births(g_ram,5,again,16));
 }
@@ -876,16 +897,27 @@ static void title_card_publication_handoff_test(void)
     s_history[0].sprites[0]=(SceneSprite){.x=160,.y=56,.attr=0x8001,.hud=2};
     uint32_t native[320]={0},out[796];
     for(unsigned x=160;x<168;++x)native[x]=0xFFFFFFFF;
-    render_source_scanline(&v,0,native,320,out,796,NULL,NULL);
-    render_source_scanline(&v,56,native,320,out,796,NULL,NULL);
+    render_source_scanline(&v,0,native,320,out,796,NULL,NULL,-1);
+    render_source_scanline(&v,56,native,320,out,796,NULL,NULL,-1);
     CHECK(out[398]==0xFFFFFFFF);
     /* A partial next SAT can overlap the mode/Level_started publication.
      * Preserve the completed title text until a matching list reaches DMA,
      * rather than relocating the native H40 glyphs to the terrain origin. */
     g_ram[0xF600]=12;g_ram[0xF711]=1;v.vram[0xF800]=1;
-    render_source_scanline(&v,0,native,320,out,796,NULL,NULL);
-    render_source_scanline(&v,56,native,320,out,796,NULL,NULL);
+    render_source_scanline(&v,0,native,320,out,796,NULL,NULL,-1);
+    render_source_scanline(&v,56,native,320,out,796,NULL,NULL,-1);
     CHECK(s_display && s_display->serial==1 && out[398]==0xFFFFFFFF);
+    presentation_configure(1);
+    /* Simulation can start while the title pieces are still leaving. A
+     * completed gameplay list does not make the transition interpolatable. */
+    s_display_frame.scene=1;s_display=&s_display_frame;
+    s_display_key_serial=s_display_frame.serial;
+    presentation_capture(&v,0,out,796,320,NULL);
+    CHECK(!s_present[s_present_front].valid);
+    g_ram[0xB080]=0;
+    presentation_capture(&v,0,out,796,320,NULL);
+    CHECK(s_present[s_present_front].valid);
+    presentation_configure(0);
     CHECK(configure("off"));clear_guest();
 }
 static void htz_background_domain_test(void)
@@ -936,6 +968,23 @@ static void htz_background_domain_test(void)
             CHECK(out[x]==genesis_dac_cram_to_argb(v.cram[ink],GENESIS_DAC_NORMAL));
         }
     }
+    /* The wider left edge stays at zero while the native camera crosses
+     * several phase boundaries. Source art follows the viewport in this case. */
+    uint16_t source_before=scene_read16(0x3FD9C);
+    word(g_rom,0x3FD9C,0x1000);
+    memset(g_ram+0x1000,0x11,32);
+    memset(v.vram+0x500*32,0x22,32);
+    for(unsigned j=0;j<4;++j)word(g_ram,0x9008+j*2,0x500);
+    v.vsram[1]=0;
+    const unsigned native_x[]={8,9,16,17};
+    for(unsigned i=0;i<sizeof native_x/sizeof *native_x;++i) {
+        word(g_ram,0xEE00,native_x[i]);word(g_ram,0xEE60,native_x[i]);word(g_ram,0xEEF0,native_x[i]);
+        word(v.vram,0xFC00,-(int)native_x[i]);word(v.vram,0xFC02,-(int)((native_x[i]+7)/8));
+        scanline(&v,0,native,320,out,796);
+        CHECK(s_left==0 && out[0]==genesis_dac_cram_to_argb(v.cram[1],GENESIS_DAC_NORMAL));
+    }
+    for(unsigned j=0;j<4;++j)word(g_ram,0x9008+j*2,1);
+    word(g_rom,0x3FD9C,source_before);
     /* The actual cave/lift also has resize8, but EEBC1 selects streamed
      * quake coordinates24E0/016D. Preserve its distant row/domain. */
     g_ram[0xEEBC]=1;word(g_ram,0xEE60,0x23C3);word(g_ram,0xEE68,0x24E0);word(g_ram,0xEE6C,0x16D);
@@ -1513,7 +1562,7 @@ static void ooz_static_fragment_art_test(void)
     palette[49]=0xFFFF0000;palette[50]=0xFF223344;palette[51]=0xFF556677;palette[52]=0xFF8899AA;
     memcpy(before,g_ram,sizeof before);
     for(unsigned i=0;i<7;++i) {
-        unsigned map=0x110CE+i*8;s_build.count=0;s_build.scene=1;s_build.camera_x=s_build.camera_y=0;
+        unsigned map=0x110CE + i*8;s_build.count=0;s_build.scene=1;s_build.camera_x=s_build.camera_y=0;
         add_mapping(&s_build,NULL,0xB4000000u,map,0,0x639D,0x24,100,80,0,1);
         CHECK(s_build.count==1 && s_build.sprites[0].art==1+S2_NATIVE_OOZ_COLLAPSE);
         SceneSprite *q=&s_build.sprites[0];CHECK(q->size==pieces[i][1]);
@@ -1682,6 +1731,20 @@ static void sega_outgoing_composition_test(void)
     CHECK(outgoing[0]==native[0] && outgoing[397]==native[319]);
     CHECK(sonic2_video.configure("off"));
 }
+static void death_egg_escape_fade_test(void)
+{
+    s2_video_hook(0x3D9BE);
+    CHECK(s_donor_fade.mode==FADE_TO_WHITE && s_donor_fade.steps==0);
+    for(unsigned tick=1;tick<=22;++tick) {
+        s2_video_hook(0x3D9D6);
+        CHECK(s_donor_fade.mode==FADE_TO_WHITE && s_donor_fade.steps==tick);
+    }
+    CHECK(donor_fade_color(0x002,s_donor_fade)==0xEEE);
+    s2_video_hook(0x3D9D6);
+    CHECK(s_donor_fade.steps==22);
+    s_donor_fade=(DonorFade){0};
+}
+
 static void composed_menu_fade_test(void)
 {
     uint32_t pixels[512];
@@ -1765,6 +1828,23 @@ static void native_demo_hud_test(void)
 }
 static void competition_intro_alignment_test(void)
 {
+    /* Each split's original CNZ scroll row uses a different band offset. */
+    CHECK(competition_ehz_background_scroll(320,20)==0);
+    CHECK(competition_ehz_background_scroll(320,22)==5);
+    CHECK(competition_ehz_background_scroll(321,224+100)==6);
+    CHECK(competition_ehz_background_scroll(321,112)==21);
+    CHECK(competition_ehz_background_scroll(321,128)==32);
+    CHECK(competition_ehz_background_scroll(320,144)==40);
+    CHECK(competition_ehz_background_scroll(320,192)==100);
+    CHECK(competition_mcz_background_scroll(320,37)==288);
+    CHECK(competition_mcz_background_scroll(320,38)==256);
+    CHECK(competition_mcz_background_scroll(321,511)==288);
+    CHECK(competition_mcz_background_scroll(320,512)==288);
+    CHECK(competition_cnz_background_scroll(280,9,0)==280);
+    CHECK(competition_cnz_background_scroll(280,89,0)==126);
+    CHECK(competition_cnz_background_scroll(243,89,1)==83);
+    CHECK(competition_cnz_background_scroll(280,128,0)==17);
+    CHECK(competition_cnz_background_scroll(280,144,0)==35);
     CHECK(sonic2_video.configure("32:9"));CHECK(reserve_sprite_row(796));
     GVDP v={0};v.reg[1]=64;v.reg[2]=0x30;v.reg[4]=7;v.reg[12]=7;v.reg[16]=1;
     memset(v.vram+64,0x11,64);s_video_frame=v;memset(s_world_frame,0,sizeof s_world_frame);
@@ -1782,6 +1862,28 @@ static void competition_intro_alignment_test(void)
     s_vs_world=0;s_display=NULL;word(v.vram,0xC000+3*64*2,0x8001);
     CHECK(competition_scanline(&v,50,native,320,out,796,NULL,NULL,palette));
     CHECK(out[750]==0xFF000000);
+    /* The last CNZ2P band follows the wide view's own camera despite an
+     * invalid live row from the native lower-half segment table. */
+    s_vs_ready=s_vs_world=1;s_frame_zone=12;
+    v.reg[11]=3;v.reg[13]=63;v.vsram[1]=(-224)&1023;
+    s_world_frame[0x8180]=1;
+    for(unsigned x=0;x<8;++x)word(s_world_frame,128+32+x*2,1);
+    word(s_world_frame,0x9008,1);word(s_world_frame,0x900A,1);
+    for(unsigned row=0;row<16;++row) {
+        v.vram[64+row*4]=0x12;v.vram[65+row*4]=0x34;
+        v.vram[66+row*4]=0x56;v.vram[67+row*4]=0x78;
+    }
+    s_video_frame=v;
+    palette[2]=0xFF0000FF;
+    int line=224+160;
+    unsigned hscroll=0xFC00+(unsigned)(line/2)*4;
+    word(v.vram,hscroll,0xFF00);word(v.vram,hscroll+2,0xBE6D);
+    s_vs_camera[1][0]=256;s_vs_camera[1][3]=0;
+    CHECK(competition_scanline(&v,line,native,320,out,796,NULL,NULL,palette));
+    CHECK(out[0]==palette[1] && out[1]==palette[2]);
+    s_vs_camera[1][3]=8;
+    CHECK(competition_scanline(&v,line,native,320,out,796,NULL,NULL,palette));
+    CHECK(out[0]==palette[2]);
     s_frame_vs=s_vs_ready=s_vs_world=0;s_display=NULL;
 }
 static void menu_background_lifetime_test(void)
@@ -1808,7 +1910,7 @@ static void menu_background_lifetime_test(void)
     for(unsigned phase=0;phase<3;++phase) {
         g_ram[0xF600]=(uint8_t)(phase==0?0x24:phase==1?0x1C:4);
         for(int width=398;width<=796;width+=398) {
-            render_source_scanline(&v,0,native,320,out,width,NULL,NULL);
+            render_source_scanline(&v,0,native,320,out,width,NULL,NULL,-1);
             CHECK(s_render->frame_menu_background);
             for(int x=0;x<width;++x) {
                 int bx=x-(width-320)/2,phase=bx%48;if(phase<0)phase+=48;
@@ -1818,7 +1920,7 @@ static void menu_background_lifetime_test(void)
         }
     }
     word(v.vram,0xE000,0x4001); /* The incoming title owns a different map. */
-    render_source_scanline(&v,0,native,320,out,796,NULL,NULL);
+    render_source_scanline(&v,0,native,320,out,796,NULL,NULL,-1);
     CHECK(!s_render->frame_menu_background);
     s_menu_background_ready=0;
 }
@@ -2195,6 +2297,70 @@ static void special_results_identity_test(void)
     s2_video_hook(0x4F64);CHECK(!s_special_serial && !s_ss_result_serial);
 }
 
+static void special_results_party_name_test(void)
+{
+    static GVDP v,before;
+    uint32_t out[320];
+    clear_guest();memset(&v,0,sizeof v);s2_video_hook(0x4F64);
+    hud_available=amy_special_available=0;
+    strcpy(s2_party.roster.character[0],"sonic");s2_video_prepare_knuckles_items();
+    memset(title_font+86*32,0x66,4*32);
+    memset(ui_font+(14+'M'-'A')*32,0x55,32);
+    s2_party.roster.slots=2;
+    g_ram[0xF600]=16;g_ram[0xB800]=g_ram[0xB840]=0x6F;
+    strcpy(s2_party.roster.character[0],"shadow");s2_video_prepare_knuckles_items();
+    v.reg[1]=64;v.reg[5]=0x7C;v.reg[12]=1;
+    v.cram[2]=0xE00;v.cram[3]=0x0E0;v.cram[4]=0xE;v.cram[6]=0xEEE;v.cram[0x1C]=0xEC0;
+    memset(v.vram+0x2A*32,0x22,4*32); /* S */
+    memset(v.vram+0x12*32,0x33,4*32); /* H */
+    memset(v.vram+0x1C*32,0x33,6*32); /* M */
+    memset(v.vram+0x0E*32,0x44,4*32); /* G */
+    word(g_ram,0xB844,1);word(g_ram,0xB846,0x4ED0);
+    word(g_ram,0xB848,288);word(g_ram,0xB84A,152);
+    const unsigned frames[]={1,22};
+    for(unsigned i=0;i<2;++i) {
+        unsigned frame=frames[i],mapping=i?0x14F2A:0x14F0A;
+        word(g_rom,0x14ED0+frame*2,mapping-0x14ED0);
+        word(g_rom,mapping,6);word(g_rom,mapping+8,i?-120:-72);
+        g_rom[mapping+43]=5;word(g_rom,mapping+44,i?0x8012:0x800E);
+        word(g_rom,mapping+48,i?-40:8);
+        g_ram[0xB85A]=(uint8_t)frame;
+        word(g_ram,0xF800,152);g_ram[0xF802]=5;
+        word(g_ram,0xF804,0x802A);word(g_ram,0xF806,i?168:216);
+        front_ui_begin();special_results_piece(0,0xB840);front_ui_publish();
+        memcpy(v.vram+0xF800,g_ram+0xF800,640);before=v;
+        s2_video_special_results(&v,0,out,320);s2_video_special_results(&v,24,out,320);
+        CHECK(out[i?24:72]==genesis_dac_cram_to_argb(0xE00,GENESIS_DAC_NORMAL));
+        CHECK(out[i?40:88]==genesis_dac_cram_to_argb(0x0E0,GENESIS_DAC_NORMAL));
+        CHECK(out[i?136:184]==genesis_dac_cram_to_argb(i?0x0E0:0xE,GENESIS_DAC_NORMAL));
+        CHECK(!memcmp(&v,&before,sizeof v) && ram16(0xF804)==0x802A);
+    }
+    strcpy(s2_party.roster.character[0],"mighty");s2_video_prepare_knuckles_items();
+    memcpy(v.vram+0xF800,g_ram+0xF800,640);
+    s2_video_special_results(&v,0,out,320);s2_video_special_results(&v,24,out,320);
+    CHECK(out[28]==genesis_dac_cram_to_argb(0x0E0,GENESIS_DAC_NORMAL));
+    CHECK(out[108]==genesis_dac_cram_to_argb(0xEEE,GENESIS_DAC_NORMAL));
+    /* Zero-point P1 ring row: emit the compact name, shift RINGS by one
+     * character for Mighty, and leave the zero at its original x. */
+    unsigned tally=0x15100;
+    word(g_rom,0x14ED0+18*2,tally-0x14ED0);
+    word(g_rom,tally,6);word(g_rom,tally+8,-96);
+    g_rom[tally+19]=5;word(g_rom,tally+20,0x8012);word(g_rom,tally+24,-48);
+    g_rom[tally+43]=1;word(g_rom,tally+44,0x8001);word(g_rom,tally+48,88);
+    memset(v.vram+32,0x66,2*32);
+    g_ram[0xB85A]=18;
+    word(g_ram,0xF806,192);
+    front_ui_begin();special_results_piece(0,0xB840);front_ui_publish();
+    memcpy(v.vram+0xF800,g_ram+0xF800,640);
+    s2_video_special_results(&v,0,out,320);s2_video_special_results(&v,28,out,320);
+    CHECK(out[64]==genesis_dac_cram_to_argb(0xEC0,GENESIS_DAC_NORMAL));
+    CHECK(out[120]==genesis_dac_cram_to_argb(0x0E0,GENESIS_DAC_NORMAL));
+    CHECK(out[248]==genesis_dac_cram_to_argb(0xEEE,GENESIS_DAC_NORMAL));
+    s2_video_hook(0x4F64);memset(title_font+86*32,0,4*32);
+    memset(ui_font+(14+'M'-'A')*32,0,32);
+    strcpy(s2_party.roster.character[0],"sonic");s2_video_prepare_knuckles_items();
+}
+
 static void amy_special_ui_test(void)
 {
     static GVDP v,before;static uint8_t original_ram[65536];uint32_t out[398];
@@ -2419,6 +2585,49 @@ static void clamped_background_interpolation_test(void)
     for(unsigned f=0;f<2;++f){s_present[f].image=NULL;s_present[f].capacity=0;}
     presentation_configure(0);CHECK(configure("off"));
 }
+static void cpz_interpolation_band_test(void)
+{
+    static PresentationFrame f;
+    f.render.frame_zone=13;
+    f.render.frame_fg_x=3360;
+    f.render.frame_bg_y=148;
+    f.render.frame_bg_x[1]=1664*65536;
+    f.vscroll[154][1]=f.vscroll[156][1]=148;
+    f.hscroll[154][0]=f.hscroll[156][0]=(uint16_t)-3360;
+    f.hscroll[154][1]=(uint16_t)-413;
+    f.hscroll[156][1]=(uint16_t)-1664;
+    /* World row 304 is two scanlines below the old ripple sample. */
+    f.width=320;
+    CHECK(captured_background_base(&f,154,302)==413);
+    CHECK(captured_background_base(&f,154,304)==1664);
+    f.width=398;f.render.left=3321;
+    CHECK(captured_background_base(&f,154,304)==1644);
+}
+static void ooz_interpolation_band_test(void)
+{
+    static PresentationFrame early,late;
+    PresentationFrame *ends[]={&early,&late};
+    for(unsigned i=0;i<2;++i) {
+        PresentationFrame *f=ends[i];
+        f->width=320;
+        f->render.frame_zone=10;
+        f->render.frame_bg_y=90+(int)i;
+        f->render.frame_fg_x=800;
+        f->render.frame_bg_x[0]=100*65536;
+        for(int line=164;line<=166;++line) {
+            f->vscroll[line][1]=(uint16_t)f->render.frame_bg_y;
+            f->hscroll[line][0]=(uint16_t)-800;
+            f->hscroll[line][1]=(uint16_t)(line+f->render.frame_bg_y<256?-13:-100);
+        }
+        /* The native sky and factory have different horizontal scroll.
+         * A one-row camera shift must not blend these adjacent bands. */
+        CHECK(captured_background_base(f,165,255)==13);
+        CHECK(captured_background_base(f,165,256)==100);
+        f->width=398;f->render.left=761;
+        CHECK(captured_background_base(f,165,255)==12);
+        CHECK(captured_background_base(f,165,256)==95);
+    }
+}
 static void native_interpolation_test(void)
 {
     static GVDP v;
@@ -2520,6 +2729,36 @@ static void native_interpolation_test(void)
     }
     CHECK(!memcmp(original_ram,g_ram,sizeof g_ram));
 
+    /* Cannon pose transitions remove nozzle pieces before the ball body.
+     * Old piece ordinals must never slide one body row into another. */
+    static const uint8_t cannon_mapping[]={
+        0,4,0,30,
+        0,3, 0xE8,0,0,0,0,0,0xFF,0xF8,
+             0xF8,4,0,2,0,0,0xFF,0xF8,
+             0,4,0,4,0,0,0xFF,0xF8,
+        0,2, 0xF8,4,0,2,0,0,0xFF,0xF8,
+             0,4,0,4,0,0,0xFF,0xF8
+    };
+    memcpy(g_rom+0x254FE,cannon_mapping,sizeof cannon_mapping);
+    for(unsigned direction=0;direction<2;++direction) {
+        unsigned counts[2];
+        for(unsigned frame=0;frame<2;++frame) {
+            PresentationFrame *f=&s_present[s_present_front^(frame?0:1)];
+            counts[frame]=f->scene.count;
+            add_mapping(&f->scene,f->keys,0xB4000000u,0x254FE,frame^direction,
+                        0x8000,4,100,60,0,0);
+        }
+        CHECK(interpolate(.5,fraction,320,224));
+        const PresentationFrame *pose=&s_present[s_present_front];
+        for(unsigned n=counts[1];n<pose->scene.count;++n) {
+            int x=pose->scene.sprites[n].x,y=pose->scene.sprites[n].y;
+            interpolation_sprite(n,&x,&y);
+            CHECK(x==pose->scene.sprites[n].x && y==pose->scene.sprites[n].y);
+        }
+        for(unsigned frame=0;frame<2;++frame)
+            s_present[s_present_front^(frame?0:1)].scene.count=counts[frame];
+    }
+
     /* Keep the donor life icon on fractional pictures. The stock VRAM tile
      * intentionally has different ink, as it does in an imported campaign. */
     s2_party.s3k_enabled=1;
@@ -2557,6 +2796,55 @@ static void native_interpolation_test(void)
     current->keys[0]=current->keys[added];
     --current->scene.count;
 
+    /* The sidekick's newly published root can be discontinuous without
+     * snapping the leader or disabling the entire fractional picture. */
+    added=current->scene.count++;
+    current->scene.sprites[added]=(SceneSprite){.x=104,.y=40,.attr=0x8004,.actor=2};
+    current->keys[added]=0xB0400100u;
+    current->scene.actors.object[1]=0xB040;
+    current->scene.actors.x[1]=104;
+    current->scene.actors.y[1]=40;
+    CHECK(interpolate(.5,fraction,320,224));
+    CHECK(fraction[40*320+22]==0xFFFF0000 && fraction[40*320+104]==0xFFFF0000);
+    --current->scene.count;
+
+    /* Imported character art priority and blink phases can change while
+     * their root is continuous. These are pose changes, not scene cuts. */
+    S2RuntimePresentation *older=&s_present[s_present_front^1].party;
+    S2RuntimePresentation *newer=&current->party;
+    older->sprites[0]=(S2RuntimeSprite){.x=20,.y=40,.art=0x78,.visible=1};
+    newer->sprites[0]=(S2RuntimeSprite){.x=24,.y=40,.art=0x8078,.visible=1};
+    older->sprites[1]=(S2RuntimeSprite){.x=40,.y=40,.visible=1};
+    newer->sprites[1]=(S2RuntimeSprite){.x=180,.y=40,.visible=1};
+    unsigned matched_actors=0;
+    CHECK(match_presentation_actors(older,newer,&matched_actors) && matched_actors==1);
+    CHECK(interpolate(.5,fraction,320,224));
+    CHECK(fraction[40*320+22]==0xFFFF0000);
+    older->sprites[0].visible=0;
+    CHECK(match_presentation_actors(older,newer,&matched_actors) && !matched_actors);
+    CHECK(interpolate(.5,fraction,320,224));
+    older->sprites[0].visible=1;
+    newer->sprites[0].x+=100;
+    CHECK(!interpolate(.5,fraction,320,224));
+    memset(older->sprites,0,sizeof older->sprites);
+    memset(newer->sprites,0,sizeof newer->sprites);
+
+    /* Scanline buckets preserve original publication order. A low-priority
+     * pose still owns its sprite pixel before a later high-priority pose. */
+    const unsigned first_piece=current->scene.count++;
+    current->scene.sprites[first_piece]=(SceneSprite){120,55,4,0,0};
+    current->keys[first_piece]=0xC4000100u;
+    const unsigned second_piece=current->scene.count++;
+    current->scene.sprites[second_piece]=(SceneSprite){120,55,0x8005,0,0};
+    current->keys[second_piece]=0xC4400100u;
+    memset(current->render.video_frame.vram+5*32,0x22,32);
+    for(unsigned row=55;row<63;++row)current->cram[row][2]=0xE00;
+    CHECK(interpolate(.5,fraction,320,224));
+    CHECK(fraction[55*320+120]==0xFFFF0000 && fraction[62*320+127]==0xFFFF0000);
+    CHECK(fraction[54*320+120]==0xFF000000 && fraction[63*320+120]==0xFF000000);
+    CHECK(s_fractional_row_offset[56]-s_fractional_row_offset[55]>=2);
+    current->scene.count=first_piece;
+
     /* Actor animation identities may change; replacing the actor or
      * teleporting its camera still repeats an ordinary picture. */
     s_present[s_present_front].keys[0]^=1;CHECK(interpolate(.5,fraction,320,224));
@@ -2566,6 +2854,68 @@ static void native_interpolation_test(void)
     s_present[s_present_front].render.frame_fg_x+=512;CHECK(!interpolate(.5,fraction,320,224));
     presentation_configure(0);CHECK(!interpolate(.5,fraction,320,224));
     free(before);free(after);
+}
+
+static void marked_sprite_interpolation_test(void)
+{
+    static GVDP v;
+    static uint32_t ordinary[2][320*224],fraction[320*224];
+    static uint8_t item_patterns[64],effect_patterns[64];
+    const uint8_t item_lines[2]={0,2},effect_lines[2]={0,0};
+    uint16_t ext[GVDP_EXT_LINES*16]={0};
+    memset(&v,0,sizeof v);clear_guest();
+    CHECK(configure("off"));online=0;s_loader_active=0;
+    memset(&s2_party,0,sizeof s2_party);
+    g_ram[0xF600]=12;g_ram[0xF711]=1;g_ram[0xB000]=1;g_ram[0x8003]=1;
+    v.reg[1]=64;v.reg[2]=0x30;v.reg[4]=7;v.reg[5]=0x7C;
+    v.reg[12]=1;v.reg[13]=0x3C;v.reg[16]=1;
+    v.cram[2]=0x0E0;ext[17]=0xE00;
+    memset(item_patterns+32,0x11,32);memset(effect_patterns+32,0x22,32);
+    presentation_configure(1);
+    s_item_water_enabled=s_slot_palette_enabled=0;
+    CHECK(gvdp_set_sprite_patterns_bank(0,item_patterns,sizeof item_patterns,item_lines));
+    CHECK(gvdp_set_sprite_patterns_bank(1,effect_patterns,sizeof effect_patterns,effect_lines));
+    gvdp_set_ext_colors(ext,ext,224);
+    uint32_t item_color=genesis_dac_cram_to_argb(ext[17],GENESIS_DAC_NORMAL);
+    uint32_t effect_color=genesis_dac_cram_to_argb(v.cram[2],GENESIS_DAC_NORMAL);
+    for(unsigned frame=0;frame<2;++frame) {
+        unsigned serial=frame+1;
+        word(g_ram,0xFE04,serial);
+        SceneFrame *scene=&s_native_history[serial%3];
+        memset(scene,0,sizeof *scene);scene->serial=serial;scene->scene=1;
+        scene->count=2;
+        for(unsigned n=0;n<2;++n) {
+            unsigned x=64+n*24+frame*4;
+            unsigned flags=n?0xC0:0x80,at=0xF800+n*8;
+            scene->sprites[n]=(SceneSprite){(int)x,48,0x8001,(uint8_t)flags,0,0,0};
+            s_native_keys[serial%3][n]=(0xB400u+n*64)<<16;
+            word(v.vram,at,176);v.vram[at+2]=(uint8_t)flags;v.vram[at+3]=n?0:1;
+            word(v.vram,at+4,0x8001);word(v.vram,at+6,128+x);
+        }
+        memcpy(scene->sat,v.vram+0xF800,sizeof scene->sat);
+        for(int row=0;row<224;++row) {
+            uint8_t indices[GVDP_MAX_WIDTH];CHECK(gvdp_render_scanline(&v,row,indices)==320);
+            for(unsigned x=0;x<320;++x) {
+                unsigned c=indices[x];
+                ordinary[frame][row*320+x]=genesis_dac_cram_to_argb(
+                    c>=GVDP_HOST_PALETTE_BASE?gvdp_ext_color(row,1+(c-GVDP_HOST_PALETTE_BASE)/16,(c-GVDP_HOST_PALETTE_BASE)%16):v.cram[c&63],
+                    GENESIS_DAC_NORMAL);
+            }
+            presentation_capture(&v,row,ordinary[frame]+row*320,320,320,NULL);
+        }
+        CHECK(s_present[s_present_front].valid);
+        CHECK(ordinary[frame][48*320+64+frame*4]==item_color);
+        CHECK(ordinary[frame][48*320+88+frame*4]==effect_color);
+    }
+    CHECK(interpolate(.5,fraction,320,224));
+    CHECK(fraction[48*320+66]==item_color && fraction[48*320+90]==effect_color);
+    CHECK(fraction[48*320+65]==ordinary[0][0]);
+    CHECK(interpolate(0,fraction,320,224) && !memcmp(fraction,ordinary[0],sizeof fraction));
+    CHECK(interpolate(1,fraction,320,224) && !memcmp(fraction,ordinary[1],sizeof fraction));
+    presentation_configure(0);
+    CHECK(gvdp_set_sprite_patterns_bank(0,NULL,0,NULL));
+    CHECK(gvdp_set_sprite_patterns_bank(1,NULL,0,NULL));
+    clear_guest();
 }
 
 static void signpost_palette_test(void)
@@ -2905,10 +3255,10 @@ int main(void)
     for(unsigned destination=0;destination<=4;destination+=4) {
         clear_guest();g_ram[0xF600]=(uint8_t)destination;
         g_ram[0xB000]=1;g_ram[0xF711]=1;
-        CHECK(outgoing_level() && !gameplay() && !competition() && s2_video_main_cpu_divisor()==1);
-        word(g_ram,0xFFD8,1);CHECK(outgoing_level() && !gameplay() && !competition());
-        g_ram[0xF711]=0;CHECK(!outgoing_level());
-        g_ram[0xF711]=1;g_ram[0xB000]=0;CHECK(!outgoing_level());
+        CHECK(s2_video_outgoing_level() && !gameplay() && !competition() && s2_video_main_cpu_divisor()==1);
+        word(g_ram,0xFFD8,1);CHECK(s2_video_outgoing_level() && !gameplay() && !competition());
+        g_ram[0xF711]=0;CHECK(!s2_video_outgoing_level());
+        g_ram[0xF711]=1;g_ram[0xB000]=0;CHECK(!s2_video_outgoing_level());
     }
     clear_guest();
     CHECK(sonic2_video.configure("off"));
@@ -3023,7 +3373,13 @@ int main(void)
     g_ram[0xFFD9]=1;CHECK(s2_video_main_cpu_divisor()==4);
     CHECK(sonic2_video.configure("off"));CHECK(s2_video_main_cpu_divisor()==1);
     CHECK(sonic2_video.configure("fit"));g_ram[0xFFD9]=0;
-    g_ram[0xF600]=0x8C;CHECK(s2_video_main_cpu_divisor()==1);g_ram[0xF600]=12;
+    g_ram[0xF600]=0x8C;g_ram[0xF711]=0;g_ram[0xB080]=0x34;
+    CHECK(s2_video_main_cpu_divisor()==1);
+    word(g_ram,0xB0BE,0xFFFF);CHECK(s2_video_main_cpu_divisor()==4);
+    g_ram[0xF600]=0x88;CHECK(s2_video_main_cpu_divisor()==1);
+    g_ram[0xF600]=0x8C;CHECK(sonic2_video.configure("off"));CHECK(s2_video_main_cpu_divisor()==1);
+    CHECK(sonic2_video.configure("fit"));
+    g_ram[0xB080]=0;word(g_ram,0xB0BE,0);g_ram[0xF600]=12;g_ram[0xF711]=1;
     g_ram[0xF600]=16;CHECK(s2_video_main_cpu_divisor()==1);g_ram[0xF600]=12;
     CHECK(sonic2_video.configure("off"));CHECK(s2_video_main_cpu_divisor()==1);
     CHECK(sonic2_video.configure("fit"));g_ram[0xF711]=0;
@@ -3198,6 +3554,33 @@ int main(void)
     CHECK(out[4]==0xFFFF0000);s2_video_actor_origin(&v,0,320,&left,&top);CHECK(left==2044 && top==400);
     save.pos=0;save.data=after;s2_video_rb_state(&save);CHECK(!memcmp(before,after,measure.pos));
     online=0;CHECK(!sonic2_video.enabled());
+    /* Use the same published scene in a grid and address the second row at
+     * full height. A CPU-only gap must not leave a stale tile behind. */
+    static uint32_t grid[960*448];
+    local_view_players=1;
+    CHECK(!game_video_prepare_frame(&sonic2_video,1920,1080,320,224).height);
+    for(unsigned count=2;count<=6;++count) {
+        local_view_players=(1u<<count)-1u;
+        GameVideoFrame frame=game_video_prepare_frame(&sonic2_video,1920,1080,320,224);
+        CHECK(frame.requested_width==320);
+        CHECK(frame.width==(count>4?960:640) && frame.height==(count>2?448:224));
+    }
+    local_view_players=(1u<<0)|(1u<<2)|(1u<<3);
+    GameVideoFrame grid_frame=game_video_prepare_frame(&sonic2_video,1920,1080,320,224);
+    CHECK(grid_frame.width==640 && grid_frame.height==448);
+    sonic2_video.canvas_scanline(&v,0,320,grid,960,640,448,test_native_row,native320);
+    CHECK(grid[16]==0xFFFF0000 && grid[320+2]==0xFFFF0000);
+    CHECK(grid[224*960+4]==0xFFFF0000 && grid[224*960+320]==0xFF000000);
+    sonic2_video.canvas_scanline(&v,1,320,grid,960,640,448,test_native_row,native320);
+    CHECK(grid[960+320+2]==0xFFFF0000 && grid[225*960+4]==0xFFFF0000);
+    CHECK(grid[640]==0 && grid[224*960+640]==0); /* respected stride and width */
+    save.pos=0;s2_video_rb_state(&save);CHECK(!memcmp(before,after,measure.pos));
+    online=1;CHECK(!game_video_prepare_frame(&sonic2_video,1920,1080,320,224).height);
+    online=0;
+    word(g_ram,0xFFD8,1);CHECK(!game_video_prepare_frame(&sonic2_video,1920,1080,320,224).height);
+    word(g_ram,0xFFD8,0);
+    g_ram[0xF600]=16;CHECK(!game_video_prepare_frame(&sonic2_video,1920,1080,320,224).height);
+    g_ram[0xF600]=12;local_view_players=0;
     /* A return to local play may select a different aspect before the cold
      * reset. Restore world bookkeeping while retaining that local choice. */
     CHECK(sonic2_video.configure("16:9"));memset(s_active_cells,0,sizeof s_active_cells);
@@ -3286,9 +3669,34 @@ int main(void)
     CHECK(s_loader_active && !g_ram[0xB400] && !(g_ram[0xFC03]&128));
     CHECK(sonic2_video.configure("32:9"));CHECK(sonic2_video.width(1,1,320,224)==796);
     spawn_scene();CHECK(g_ram[0xB400]==0x41 && !g_ram[0xB424] && !g_ram[0xB438] && g_ram[0xB428]==6);
+    /* A Knuckles campaign consumes the same bounded host list in either
+     * viewport. The stock ROM has no fixture for these object records. */
+    static const uint8_t campaign_records[]={
+        0x00,0x20,0x80,0x20,0x41,0x06,
+        0x01,0x70,0x00,0x30,0x19,0x02,
+        0xFF,0xFF,0x00,0x00,0x00,0x00
+    };
+    campaign_test_layout=(S2StagePlacementView){campaign_records,sizeof campaign_records};
+    clear_guest();g_ram[0xF600]=12;g_ram[0xFE10]=12;g_ram[0xB000]=1;
+    CHECK(sonic2_video.configure("off"));
+    CHECK(s2_video_hook(0x17AA4)==1 && g_ram[0xF76C]==2 && !s_loader_active);
+    CHECK(g_ram[0xB400]==0x41 && g_ram[0xB440]==0x19 && g_ram[0xFC03]==128);
+    CHECK(scene_read32(0xFFF770)==12);
+
+    clear_guest();g_ram[0xF600]=12;g_ram[0xFE10]=12;g_ram[0xB000]=1;
+    CHECK(sonic2_video.configure("32:9"));
+    CHECK(sonic2_video.width(1,1,320,224)==796);
+    CHECK(s2_video_hook(0x17AA4)==1 && g_ram[0xF76C]==2 && s_loader_active);
+    CHECK(g_ram[0xB400]==0x41 && g_ram[0xB440]==0x19 && g_ram[0xFC03]==128);
+    CHECK(scene_read32(0xFFF770)==12);
+    campaign_test_layout=(S2StagePlacementView){0};
+    clear_guest();
     clamped_background_interpolation_test();
+    cpz_interpolation_band_test();
+    ooz_interpolation_band_test();
     arz_background_stream_limit_test();
     native_interpolation_test();
+    marked_sprite_interpolation_test();
     scene_scroll_phase_test();
     half_pipe_width_test();
     outgoing_zone_test();
@@ -3300,6 +3708,7 @@ int main(void)
     special_stage_pixel_shape_test();
     special_actor_test();
     special_results_identity_test();
+    special_results_party_name_test();
     amy_special_ui_test();
     knuckles_special_ui_test();
     front_ui_and_background_priority_test();
@@ -3347,6 +3756,7 @@ int main(void)
     competition_intro_alignment_test();
     outgoing_competition_mapping_test();
     widened_card_front_ui_test();
+    death_egg_escape_fade_test();
     composed_menu_fade_test();
     menu_background_lifetime_test();
     imported_character_hud_test();

@@ -124,8 +124,7 @@ renders all 20 previews in campaign order. `normal` renders the actual menu.
 ## Validation
 
 Use the serial owner-ROM suites in `tests/runtime/`: `run_sonic2_quickstates.py`,
-`run_sonic2_campaign.py`, `run_sonic2_party_suite.py`, and
-`run_sonic2_boot_check.py` (wraps the existing `tools/boot_smoke.py`).
+`run_sonic2_campaign.py` and `run_sonic2_party_suite.py`.
 Private fixtures/screenshots remain in ignored build directories. Check
 `dispatch_misses.toml` after every runtime. Automated success is not owner
 visual/audio/controller acceptance; both new issues remain open pending that.

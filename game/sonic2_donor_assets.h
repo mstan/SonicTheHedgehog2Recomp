@@ -83,11 +83,13 @@ enum { S2_NATIVE_SIGNPOST, S2_NATIVE_CAPSULE, S2_NATIVE_EHZ_CAR, S2_NATIVE_CPZ_P
        S2_NATIVE_CNZ_PLUNGER_VERT, S2_NATIVE_CNZ_PLUNGER_DIAG,
        S2_NATIVE_OOZ_COLLAPSE, S2_NATIVE_ROBOTNIK_UPPER, S2_NATIVE_ROBOTNIK_LOWER, S2_NATIVE_EXPLOSION,
        S2_NATIVE_FLICKY, S2_NATIVE_SQUIRREL, S2_NATIVE_DEZ_WINDOW, S2_NATIVE_WFZ_CATAPULT,
+       S2_NATIVE_ENDING_TAILS_PILOT, S2_NATIVE_ENDING_SONIC_PILOT,
        S2_NATIVE_SPRITE_ART_COUNT };
 /* Original world art can be visible before the native pattern load finishes.
  * Returns decoded bytes; the guest's VRAM and load queue remain unchanged. */
 unsigned s2_native_sprite_art_decode(const uint8_t *rom,size_t size,unsigned asset,
                                     uint8_t *out,size_t capacity);
+int s2_nemesis_decode(const uint8_t *data,size_t size,uint8_t *out,size_t capacity);
 /* Exact original lock-on artwork; shares the existing bounded Nemesis codec. */
 int s2_knuckles_art_decode(const uint8_t *rom,size_t size,S2KnucklesArt *out);
 /* Match a displayed native slot window, including partial scrolling rows.

@@ -20,7 +20,7 @@
 #include "sonic2_cd_themes.h"
 #endif
 #include "genesis_runtime.h"
-#include "sonic_extras.h"
+#include "sonic/frame_data.h"
 #include "sonic2_video.h"
 #include "sonic2_options.h"
 #include "sonic2_party.h"
@@ -33,9 +33,6 @@
 #include <stddef.h>
 #include <string.h>
 #include <stdint.h>
-#ifdef GENESIS_Z80_RECOMP
-#include "s2z80_step.h"
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -56,7 +53,6 @@ extern void func_000F54(void);   /* HBlank IRQ4   ($000F54) */
 
 static void s2_call_entry_point(void) {
     s2_sound_post_reset();
-    s2_runtime_prepare_stages();
     recomp_call_addr(0x000206u);
 }
 static void s2_call_resume(uint32_t pc) {
@@ -64,7 +60,6 @@ static void s2_call_resume(uint32_t pc) {
      * Rebuild only immutable ROM-derived banks here; restored sequencer and
      * Z80 state already belong to the snapshot and must stay intact. */
     s2_sound_post_reset();
-    s2_runtime_prepare_stages();
     recomp_call_addr(pc);
 }
 static void s2_call_vblank(void)      { s2_video_vblank(); recomp_call_addr(0x000408u); }
@@ -140,9 +135,9 @@ void cmd_send_response(const char *json);
 void cmd_send_err(int id, const char *msg);
 
 static void sonic2_fill_frame_record(uint8_t game_data[256]) {
-    SonicGameData *sd = (SonicGameData *)game_data;
+    SonicFrameData *sd = (SonicFrameData *)game_data;
     memset(sd, 0, sizeof(*sd));
-    sd->version       = SONIC_GAME_DATA_VERSION;
+    sd->version       = SONIC_FRAME_DATA_VERSION;
     sd->game_mode     = s2_read8 (S2_GAME_MODE);
     sd->vblank_flag   = s2_read8 (S2_VINT_ROUTINE);
     sd->joy_held      = s2_read8 (S2_CTRL_1_HELD);
@@ -260,8 +255,7 @@ static int s2_instruction_hook(uint32_t pc)
     switch (pc) {
     case 0x111C: /* ReadJoypads: physical-controller generation */
     case 0x9C7C: case 0x9E14: case 0xABE2: case 0xAC30:
-    case 0x3AC56: case 0x3AB46: case 0xA554: case 0x1331C:
-    case 0x17AF0: /* campaign object-layout selection */
+    case 0x3AC56: case 0x3AB46: case 0xA554: case 0x1332E: case 0x166CC:
     case 0x1B248: case 0x1CCA6: case 0x1DAAC:
     case 0x40DEA: case 0x40F22: case 0x40F62: case 0x40F9A:
     case 0x157C4:
@@ -272,17 +266,21 @@ static int s2_instruction_hook(uint32_t pc)
     case 0x1FCEA: /* native per-character path/priority triggers for extras */
     case 0x771C: /* original Knuckles solo Special Stage goals */
     case 0x1A92E: /* original Knuckles airborne overspeed steering */
+    case 0x1E9B6: case 0x1EA5E: /* OOZ1 upper platform side solidity */
+    case 0x2A9E6: /* KiS2 vertical fan cancels special movement */
     case 0x189CA: case 0x18AEE: case 0x18CC6: case 0x18DB4: case 0x18EE6:
     case 0x4450: case 0x446E: case 0x19F50: case 0x1B8A4:
     case 0x19FE6: case 0x1B96E:
     case 0x1B21C: case 0x1CC6C: case 0x1CB5C:
     case 0x1BAD4: case 0x1A15C: case 0x1ABA6: case 0x1AB38:
     case 0x213E: case 0x1C6F6: case 0x1C644: case 0x1BA14: case 0x1BA1C:
-    case 0x164F4: case 0x1B848: case 0x1AC3E: case 0x1B350: case 0x3F554:
+    case 0x164F4: case 0x1B848: case 0x1D1AC: case 0x1AC3E: case 0x1B350: case 0x3F554:
+    case 0x437A: case 0x4380: /* final level object update after pause return */
     case 0x15F9C: case 0x19718: case 0x19778: case 0x197D0: case 0x19880:
     case 0x19C32: case 0x19C8A: case 0x19CE2:
     case 0xF77A: case 0xF810: case 0xF872:
     case 0x18888: case 0x3F5A0:
+    case 0x2ACE0: case 0x2AEC0: /* launcher occupancy after both native contacts */
     case 0x3F73C: case 0x3F69C:
     case 0xC680: /* original Knuckles EHZ H-scroll tail */
     case 0x1AF2C: /* original Knuckles glide floor acceptance */
@@ -333,9 +331,6 @@ const GameSpec g_game_spec = {
      * verifies this CRC32 of the raw ROM file and shows a MATCH badge. */
     .expected_rom_crc32     = 0x7B905383u,
     .expected_rom_size      = 0x100000u,    /* 1 MB cart */
-#ifdef GENESIS_Z80_RECOMP
-    .z80_step               = s2z80_step,
-#endif
 
     .call_entry_point       = s2_call_entry_point,
     .call_resume            = s2_call_resume,
@@ -360,7 +355,10 @@ const GameSpec g_game_spec = {
     .arg_usage              = NULL,
 
     .fill_frame_record      = sonic2_fill_frame_record,
-    .frame_record_version   = SONIC_GAME_DATA_VERSION,
+    .frame_record_version   = SONIC_FRAME_DATA_VERSION,
+    .frame_data_namespace   = "sonic",
+    .frame_data_fields      = sonic_frame_fields,
+    .num_frame_data_fields  = SONIC_FRAME_FIELD_COUNT,
 
     .commands               = sonic2_commands,
     .command_count          = (int)(sizeof(sonic2_commands) / sizeof(sonic2_commands[0])),

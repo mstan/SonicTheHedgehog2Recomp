@@ -16,9 +16,12 @@
 #ifdef S2_CLONE_ASSETS_FROM_ROM
 #include "sonic2_sound_assets.h"
 #include "sonic2_clone_program.h"
+#include "sonic3_sound_legacy.h"
+#include "smps_ids.h"
 #endif
 #endif
 
+/* Keep the saved preference even when this build cannot activate the driver. */
 static int selected, active, verified, bound;
 #ifdef SONIC2_MUSIC_DRIVER
 static int music_active;
@@ -38,7 +41,7 @@ int s2_sound_available(void)
     return 0;
 #endif
 }
-int s2_sound_selected(void) { return selected; }
+int s2_sound_selected(void) { return selected && s2_sound_available(); }
 int s2_sound_uses_rom(void) {
 #ifdef S2_CLONE_ASSETS_FROM_ROM
     return 1;
@@ -182,11 +185,11 @@ void s2_sound_load_settings(const char *settings)
 #ifdef SONIC2_MUSIC_DRIVER
     s2_music_load(settings);
 #endif
-    fprintf(stderr,"[sound-driver] Selected %s from %s\n",selected?"Clone Driver":"original",settings_file);
+    fprintf(stderr,"[sound-driver] Selected %s from %s\n",s2_sound_selected()?"Clone Driver":"original",settings_file);
 }
 int s2_sound_commit(void)
 {
-    if (selected && !s2_sound_select(1)) return 0;
+    if (s2_sound_selected() && !s2_sound_select(1)) return 0;
     char text[1200];
     int n=snprintf(text,sizeof text,"[sound_driver]\nenabled=%d\n",selected);
     if(n<0 || n>=(int)sizeof text || !genesis_atomic_file_store(settings_file,text,(size_t)n)) {
@@ -226,12 +229,18 @@ static void prepare_save_warp(void)
 void s2_sound_post_reset(void)
 {
     if(bound)return;
-    active=selected;bound=1;
+    active=s2_sound_selected();bound=1;
     if (!active) {prepare_save_warp();return;}
     if(!s2_sound_available()){fprintf(stderr,"[sound-driver] Unsupported Z80 backend\n");exit(1);}
 #ifdef S2_CLONE_ASSETS_FROM_ROM
     const S2SoundAssetLayout layout={S2_CLONE_MUSICINDEX,S2_CLONE_SOUNDINDEX,S2_CLONE_SPECSOUNDINDEX,S2_CLONE_PSG_INDEX,S2_CLONE_SAMPLE_TABLE};
     memcpy(g_rom+S2_CLONE_LOAD_ADDRESS,s2_clone_program,sizeof s2_clone_program);
+    S3LegacySource frequencies;
+    if(!s3_legacy_music_source(g_rom,0x100000,S3_DONOR_S2,0,&frequencies) ||
+       !s2_clone_program_bind_runtime(g_rom+S2_CLONE_LOAD_ADDRESS,sizeof s2_clone_program,
+                                     frequencies.z80,frequencies.zsize)) {
+        fprintf(stderr,"[sound-driver] Unable to prepare ROM sound frequency tables\n");exit(1);
+    }
     if(!s2_sound_build_assets(g_rom,0x100000,g_rom,0x400000,&layout,error,sizeof error)) {
         fprintf(stderr,"[sound-driver] %s\n",error);exit(1);
     }
@@ -355,7 +364,7 @@ void s2_sound_state_save(void *out)
     /* The frame-0 snapshot can precede entry into the game fiber. Its driver
      * identity must already match the first running tick. Selection becomes
      * immutable for this process at entry; later UI edits are for a restart. */
-    bytes[5]=(uint8_t)(bound?active:selected);
+    bytes[5]=(uint8_t)(bound?active:s2_sound_selected());
 #ifdef SONIC2_CLONE_DRIVER
     if(bytes[5])for(unsigned i=0;i<32;i++) {
         unsigned a=S2_CLONE_SHA256[2*i],b=S2_CLONE_SHA256[2*i+1];
@@ -363,7 +372,7 @@ void s2_sound_state_save(void *out)
     }
 #endif
 #ifdef SONIC2_MUSIC_DRIVER
-    bytes[6]=(uint8_t)(bound?music_active:(selected&&s2_themes_enabled()));
+    bytes[6]=(uint8_t)(bound?music_active:(s2_sound_selected()&&s2_themes_enabled()));
     if(bytes[6]){
         const char *sha=S2_MUSIC_CLONE_SHA256;
         for(unsigned i=0;i<32;i++){unsigned a=sha[2*i],b=sha[2*i+1];bytes[8+i]=(uint8_t)(((a<='9'?a-'0':a-'a'+10)<<4)|(b<='9'?b-'0':b-'a'+10));}
@@ -377,7 +386,7 @@ int s2_sound_state_valid(const void *data)
     uint8_t expected[S2_SOUND_STATE_BYTES];s2_sound_state_save(expected);
     return data && !memcmp(data,expected,sizeof expected);
 }
-int s2_sound_netplay_allowed(void) { return !(selected || active); }
+int s2_sound_netplay_allowed(void) { return !(s2_sound_selected() || active); }
 void s2_sound_config_image(char *out,size_t size)
 {
     uint8_t state[S2_SOUND_STATE_BYTES];s2_sound_state_save(state);

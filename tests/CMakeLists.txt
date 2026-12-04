@@ -1,6 +1,13 @@
 # Sonic 2 implementation tests belong to the game, never the shared engine.
 set(S2_GAME "${CMAKE_CURRENT_LIST_DIR}/../game")
 set(S2_TOOLS "${CMAKE_CURRENT_LIST_DIR}/../tools")
+set(S2_SOUND_CORE "${RECOMP_ROOT}/runner/sound/smps")
+set(S2_GENERATED_SOUND "${CMAKE_BINARY_DIR}/clone-input/sonic2")
+get_target_property(S2_CLONE_PROGRAM_DIR SonicTheHedgehog2Recomp GENESIS_CLONE_PROGRAM_DIR)
+get_target_property(S2_STATE_INCLUDE_DIR SonicTheHedgehog2Recomp GENESIS_STATE_INCLUDE_DIR)
+include_directories("${S2_STATE_INCLUDE_DIR}" "${RECOMP_ROOT}/components/sonic")
+include_directories("${S2_SOUND_CORE}" "${S2_GENERATED_SOUND}" "${S2_GAME}/music"
+    "${CMAKE_BINARY_DIR}")
 
 add_executable(sonic2_sound_assets_test runtime/sonic2_sound_assets_test.c
     "${S2_GAME}/sonic2_sound_assets.c" "${CMAKE_SOURCE_DIR}/recomp-ui/src/common/sha256.c")
@@ -9,8 +16,12 @@ target_compile_options(sonic2_sound_assets_test PRIVATE $<IF:$<C_COMPILER_ID:MSV
 add_test(NAME sonic2_sound_assets COMMAND sonic2_sound_assets_test "${CMAKE_SOURCE_DIR}/game/sonic2.bin")
 add_executable(sonic2_sound_driver_test runtime/sonic2_sound_driver_test.c
     "${S2_GAME}/sonic2_sound_driver.c" "${S2_GAME}/sonic2_sound_mods.c" "${S2_GAME}/sonic2_sound_assets.c"
+    "${RUNNER_ROOT}/sound/clone_driver_runtime.c" "${S2_SOUND_CORE}/sonic3_sound_legacy.c"
     "${RUNNER_ROOT}/host_atomic_file.c" "${CMAKE_SOURCE_DIR}/recomp-ui/src/common/sha256.c")
-target_compile_definitions(sonic2_sound_driver_test PRIVATE RECOMP_LAUNCHER=1)
+target_compile_definitions(sonic2_sound_driver_test PRIVATE RECOMP_LAUNCHER=1 SDL_MAIN_HANDLED=1)
+if(S2_CLONE_PROGRAM_DIR AND NOT S2_CLONE_PROGRAM_DIR STREQUAL "S2_CLONE_PROGRAM_DIR-NOTFOUND")
+    target_compile_definitions(sonic2_sound_driver_test PRIVATE SONIC2_CLONE_DRIVER=1)
+endif()
 target_include_directories(sonic2_sound_driver_test PRIVATE "${S2_GAME}" "${RUNNER_ROOT}" "${RUNNER_ROOT}/include"
     "${RUNNER_ROOT}/external/superzazu" "${CMAKE_SOURCE_DIR}/recomp-ui/src" "${CMAKE_SOURCE_DIR}/recomp-ui/src/common")
 target_link_libraries(sonic2_sound_driver_test PRIVATE SDL2::SDL2)
@@ -50,7 +61,7 @@ target_include_directories(sonic2_options_netplay_test PRIVATE "${RUNNER_ROOT}/e
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/party-fixtures")
 set_tests_properties(sonic2_party PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/party-fixtures")
 s2_test(sonic2_donor "${S2_GAME}/sonic2_donor_assets.c")
-s2_test(sonic2_video "${RUNNER_ROOT}/video/genesis_vdp.c")
+s2_test(sonic2_video "${RUNNER_ROOT}/video/genesis_vdp.c" "${S2_GAME}/sonic2_stage_layouts.c")
 target_compile_definitions(sonic2_video_test PRIVATE GENESIS_HAS_RECOMP_NET=1 OWN_BACKEND=1)
 target_include_directories(sonic2_video_test PRIVATE "${RUNNER_ROOT}/external/superzazu")
 s2_test(sonic2_save_menu "${S2_GAME}/sonic2_campaign.c")
@@ -84,3 +95,38 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/recomp-ui/src/recomp_launcher.h")
         "${CMAKE_SOURCE_DIR}/recomp-ui/src" "${CMAKE_SOURCE_DIR}/recomp-ui/src/common"
         "${RUNNER_ROOT}/external/superzazu")
 endif()
+
+# Existing music-import/VGM case previously declared in the title root.
+add_executable(sonic2_music_test runtime/sonic2_music_test.c
+    "${S2_GAME}/music/sonic2_music.c" "${S2_GAME}/music/sonic2_music_mods.c"
+    "${S2_GAME}/music/sonic2_music_assets.c" "${S2_GAME}/music/sonic2_cd_themes.c"
+    "${S2_GAME}/music/sonic2_custom_music.c" "${S2_GAME}/music/sonic2_music_import.c"
+    "${S2_GAME}/music/sonic2_vgm.c" "${S2_GAME}/music/sonic2_vgm_fm.cpp"
+    "${S2_GAME}/music/sonic2_vgm_psg.c" "${S2_GAME}/music/sonic2_sound_profile.c"
+    "${RUNNER_ROOT}/external/ymfm/src/ymfm_opn.cpp"
+    "${RUNNER_ROOT}/external/ymfm/src/ymfm_ssg.cpp"
+    "${RUNNER_ROOT}/external/ymfm/src/ymfm_adpcm.cpp"
+    "${RUNNER_ROOT}/external/ymfm/src/ymfm_pcm.cpp"
+    "${S2_SOUND_CORE}/sonic3_sound_assets.c" "${S2_SOUND_CORE}/sonic3_sound_legacy.c"
+    "${S2_SOUND_CORE}/sonic3_sound_sequences.c" "${S2_SOUND_CORE}/sonic3_sound_pcm.c"
+    "${S2_SOUND_CORE}/sonic3_prototype_pcm.c" "${S2_GAME}/sonic2_sound_assets.c"
+    "${RUNNER_ROOT}/sound/clone_driver_runtime.c"
+    "${RUNNER_ROOT}/host_atomic_file.c" "${CMAKE_SOURCE_DIR}/recomp-ui/src/common/sha256.c")
+target_include_directories(sonic2_music_test PRIVATE "${S2_GAME}" "${S2_GAME}/music"
+    "${RUNNER_ROOT}" "${RUNNER_ROOT}/include" "${RUNNER_ROOT}/video" "${RUNNER_ROOT}/audio"
+    "${RUNNER_ROOT}/external/ymfm/src" "${RUNNER_ROOT}/external/superzazu"
+    "${RUNNER_ROOT}/external/clowncommon" "${CMAKE_SOURCE_DIR}/recomp-ui/src"
+    "${CMAKE_SOURCE_DIR}/recomp-ui/src/common")
+target_compile_definitions(sonic2_music_test PRIVATE SDL_MAIN_HANDLED=1 RECOMP_LAUNCHER=1)
+if(S2_CLONE_PROGRAM_DIR AND NOT S2_CLONE_PROGRAM_DIR STREQUAL "S2_CLONE_PROGRAM_DIR-NOTFOUND")
+    target_compile_definitions(sonic2_music_test PRIVATE SONIC2_MUSIC_DRIVER=1)
+endif()
+target_link_libraries(sonic2_music_test PRIVATE SDL2::SDL2 sega-psg::core)
+include("${RECOMP_ROOT}/cmake/GenesisCustomMusic.cmake")
+genesisrecomp_link_custom_music(sonic2_music_test)
+if(WIN32)
+    add_custom_command(TARGET sonic2_music_test POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:SDL2::SDL2>" "$<TARGET_FILE_DIR:sonic2_music_test>" VERBATIM)
+endif()
+add_test(NAME sonic2_vgm_dac COMMAND sonic2_music_test --vgm-dac)

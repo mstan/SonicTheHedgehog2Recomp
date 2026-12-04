@@ -20,13 +20,13 @@ static void slot_window_test(void)
     uint8_t *rom=calloc(1,0x100000),*ambiguous=calloc(1,0x100000);assert(rom && ambiguous);
     S2KnucklesArt art={0};uint8_t source[512],before[512],out[512],expected[512];
     for(unsigned i=0;i<512;++i)art.slot[i]=(uint8_t)(((i%15+1)<<4)|((i/4)%15+1));
-    for(unsigned icon=0;icon<8;++icon)memset(rom+0x4EEFE+icon*512,(int)((icon+1)*17),512);
+    for(unsigned icon=0;icon<8;++icon)memset(rom+0x4EEFE + icon*512,(int)((icon+1)*17),512);
     for(unsigned s=0;s<3;++s)for(unsigned i=0;i<8;++i)rom[0x2C401+s*8+i]=(uint8_t)((i*3+s)&7);
     for(unsigned slot=0;slot<3;++slot)for(unsigned index=0;index<8;++index)for(unsigned offset=0;offset<32;++offset) {
         for(unsigned col=0;col<4;++col)for(unsigned row=0;row<32;++row) {
             unsigned entry=(index+(row+offset>=32))&7,icon=rom[0x2C401+slot*8+entry];
             unsigned at=col*128+((row+offset)&31)*4,dest=col*128+row*4;
-            memcpy(source+dest,rom+0x4EEFE+icon*512+at,4);
+            memcpy(source+dest,rom+0x4EEFE + icon*512+at,4);
             memcpy(expected+dest,icon?source+dest:art.slot+at,4);
         }
         memcpy(before,source,512);memset(out,0xA5,512);
@@ -110,13 +110,17 @@ int main(int argc, char **argv)
     native_dez_window_decode_test();
     slot_window_test();
     amy_item_art_bounds_test();
-    assert(argc == 2 || argc == 3 || argc == 4);
+    assert(argc == 2 || argc == 3 || argc == 4 || argc == 5);
     s2_party_load(argv[1]); s2_resources_load(argv[1]);
     s2_campaign_file_load(argv[1]);
     assert(s2_party.amy_enabled && !s2_party.s3k_enabled && !s2_party.save_menu_enabled);
     RecompLauncherCModProvider base = {0}; base.ctx=&delegated; base.package_count=count; base.feature_count=count; base.feature_enable=enable;
     const RecompLauncherCModProvider *p=s2_mods(&base);
-    assert(p->package_count(p->ctx)==6 && p->feature_count(p->ctx)==11);
+    assert(p->package_count(p->ctx)==7 && p->feature_count(p->ctx)==12);
+    RecompLauncherCModFeature split;
+    assert(p->feature_get(p->ctx,10,&split) && !split.enabled && !strcmp(split.id,"split-screen"));
+    assert(p->set_enabled(p->ctx,"sonic2.local-coop",1) && s2_party.local_split_screen);
+    assert(p->feature_enable(p->ctx,"sonic2.local-coop","split-screen",0) && !s2_party.local_split_screen);
     RecompLauncherCModOption presentation;
     assert(p->feature_option_get(p->ctx,"sonic2.presentation","presentation",0,&presentation));
     assert(!strcmp(presentation.value,"original")&&!s2_party.presentation_enabled);
@@ -168,36 +172,63 @@ int main(int argc, char **argv)
     assert(!strcmp(resource.id,"campaign-sram") && !resource.required && !resource.path[0]);
     assert(p->feature_resource_get(p->ctx,"sonic2.s3k","knuckles",1,&resource));
     assert(!strcmp(resource.id,"original-knuckles-art") && !resource.required && !resource.verified);
+    assert(strstr(resource.file_patterns,"*.gen") && strstr(resource.file_patterns,"*.68k"));
+    assert(p->feature_resource_get(p->ctx,"sonic2.s3k","save-menu",0,&resource));
+    assert(strstr(resource.file_patterns,"*.gen") && strstr(resource.file_patterns,"*.68k"));
+    assert(strstr(resource.description,"combined Sonic 3 & Knuckles"));
+    assert(p->feature_resource_get(p->ctx,"sonic2.s3k","knuckles",1,&resource));
     assert(!p->feature_resource_set_path(p->ctx,"sonic2.s3k","knuckles",resource.id,"missing-kis2.bin"));
     assert(!s2_resource_knuckles_art() && !s2_party.kis2_path[0]);
     assert(!s2_resource_amy_special());
     assert(!p->feature_resource_set_path(p->ctx,"sonic2.s3k","save-menu","campaign-sram","missing-campaign.srm"));
     assert(*p->last_error(p->ctx) && !s2_party.campaign_path[0]);
     assert(p->feature_resource_set_path(p->ctx,"sonic2.s3k","save-menu","campaign-sram",""));
-    if (argc==3) {
+    if ((argc==4 || argc==5) && !strcmp(argv[2],"s3k-only")) {
+        assert(p->feature_resource_set_path(p->ctx,"sonic2.s3k","save-menu","owner-rom",argv[3]));
+        assert(s2_resource_owner_verified(S2_RESOURCE_SK));
+        const S2SaveAssets *menu=s2_resource_save_assets();
+        assert(menu && menu->finish_ready);
+        assert(p->feature_enable(p->ctx,"sonic2.s3k","save-menu",1));
+        assert(s2_party.save_menu_enabled);
+        if (argc==5) {
+            assert(!p->feature_resource_set_path(p->ctx,"sonic2.s3k","save-menu","owner-rom",argv[4]));
+            assert(strstr(p->last_error(p->ctx),".gen"));
+            assert(s2_resource_owner_verified(S2_RESOURCE_SK) && s2_resource_save_assets()==menu);
+        }
+    } else if (argc==3) {
         assert(p->feature_resource_set_path(p->ctx,"sonic2.s3k","knuckles","original-knuckles-art",argv[2]));
         const S2KnucklesEnding *ending=s2_resource_knuckles_ending();
-        assert(ending && ending->size>0x9F0 && ending->size<S2_KNUCKLES_ENDING_BYTES);
-        assert(ending->art==S2_KNUCKLES_ENDING_ROM && ending->palette==S2_KNUCKLES_ENDING_ROM+0x970);
-        assert(ending->mappings==S2_KNUCKLES_ENDING_ROM+0x9F0);
+        assert(ending && ending->tile_bytes && ending->tile_bytes<=sizeof ending->tiles);
         FILE *original=fopen(argv[2],"rb");assert(original);
         uint8_t source_art[0x970],source_palette[128];
         assert(!fseek(original,0xDEA00,SEEK_SET) && fread(source_art,1,sizeof source_art,original)==sizeof source_art);
         assert(!fseek(original,0x3090BC,SEEK_SET) && fread(source_palette,1,sizeof source_palette,original)==sizeof source_palette);
-        assert(!memcmp(source_art,ending->data,sizeof source_art) && !memcmp(source_palette,ending->data+0x970,sizeof source_palette));
+        unsigned tile_count=((unsigned)source_art[0]<<8|source_art[1])&0x7FFFu;
+        assert(ending->tile_bytes==tile_count*32u);
+        unsigned ink=0;
+        for(size_t i=0;i<ending->tile_bytes;++i)ink+=ending->tiles[i]!=0;
+        assert(ink>100 && !memcmp(source_palette,ending->palette,sizeof source_palette));
         uint8_t source_super[66];
         assert(!fseek(original,0x301EE0,SEEK_SET) && fread(source_super,1,sizeof source_super,original)==sizeof source_super);
         assert(!memcmp(source_super,ending->super_palette,sizeof source_super));
         uint8_t maps[0x400];assert(!fseek(original,0x3091E0,SEEK_SET) && fread(maps,1,sizeof maps,original)==sizeof maps);
-        unsigned table=ending->mappings-S2_KNUCKLES_ENDING_ROM;
-        for(unsigned n=0;n<26;++n) {
+        for(unsigned n=0;n<S2_ENDING_FRAMES;++n) {
             unsigned src=(unsigned)maps[n*2]<<8|maps[n*2+1];
-            unsigned dst=table+((unsigned)ending->data[table+n*2]<<8|ending->data[table+n*2+1]);
             unsigned pieces=(unsigned)maps[src]<<8|maps[src+1];
-            assert(dst+2+pieces*8<=ending->size && !memcmp(maps+src,ending->data+dst,2));
+            const S2EndingFrame *frame=&ending->frames[n];
+            assert(src+2+pieces*6<=sizeof maps && pieces==frame->count);
+            uint8_t sat[S2_ENDING_PIECES*8];
+            assert(s2_ending_draw_sat(frame,sat,4,0x8019,3,128,128)==pieces);
             for(unsigned i=0;i<pieces;++i) {
-                const uint8_t *s=maps+src+2+i*6,*d=ending->data+dst+2+i*8;
-                assert(!memcmp(s,d,4) && !memcmp(s+2,d+4,2) && !memcmp(s+4,d+6,2));
+                const uint8_t *s=maps+src+2+i*6,*d=sat+i*8;
+                const S2EndingPiece *piece=&frame->pieces[i];
+                assert(piece->size==(s[1]&15u) && piece->y==(int8_t)s[0]);
+                assert(piece->attr==((unsigned)s[2]<<8|s[3]) && piece->x==(int16_t)((unsigned)s[4]<<8|s[5]));
+                unsigned x=(128-piece->x-8*((s[1]>>2&3)+1))&511u;
+                unsigned y=(128-piece->y-8*((s[1]&3)+1))&65535u;
+                unsigned attr=((piece->attr+0x8019)^0x1800)&65535u;
+                assert(d[0]==(y>>8) && d[1]==(y&255u) && d[2]==piece->size && d[3]==5+i);
+                assert(d[4]==(attr>>8) && d[5]==(attr&255u) && ((unsigned)d[6]<<8|d[7])==(x?x:1));
             }
         }
         fclose(original);

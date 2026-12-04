@@ -145,7 +145,7 @@ int s2_music_donor(unsigned t){return s2_theme_donor(t);}
 const char *s2_donor_path(unsigned d){return d<S2_DONOR_COUNT?paths[d]:"";}
 int s2_donor_verified(unsigned d){return d<S2_DONOR_COUNT&&verified[d];}
 int s2_theme_ready(unsigned t){int d=s2_theme_donor(t);return s2_music_native_choice(t)|| (d==S2_DONOR_CUSTOM?s2_custom_ready(t):d==S2_DONOR_CD_US?(cd_available&(1u<<t))!=0:d>=0&&s2_donor_verified((unsigned)d));}
-int s2_music_active(unsigned t){return t<S2_MUSIC_COUNT&&s2_themes[t].enabled&&group_on[rows[t].group];}
+int s2_music_active(unsigned t){return s2_sound_available()&&t<S2_MUSIC_COUNT&&s2_themes[t].enabled&&group_on[rows[t].group];}
 int s2_themes_enabled(void){for(unsigned t=0;t<S2_MUSIC_COUNT;t++)if(s2_music_active(t))return 1;return 0;}
 int s2_music_group_enabled(unsigned g){for(unsigned t=0;t<S2_MUSIC_COUNT;t++)if(rows[t].group==g&&s2_music_active(t))return 1;return 0;}
 uint8_t *s2_donor_read(unsigned d,size_t *size)
@@ -257,8 +257,12 @@ void s2_music_load(const char *settings)
   }
   fclose(f);
  }
- for(unsigned t=0;t<S2_MUSIC_COUNT;t++)if(s2_themes[t].enabled&&!s2_theme_ready(t))group_on[rows[t].group]=0;
- if(s2_themes_enabled()&&!s2_sound_select(1))for(unsigned g=0;g<S2_MUSIC_GROUPS;g++)group_on[g]=0;
+ /* An unavailable driver parks these choices; a later supported build can
+  * use the same saved groups, tracks and private source files. */
+ if(s2_sound_available()){
+  for(unsigned t=0;t<S2_MUSIC_COUNT;t++)if(s2_themes[t].enabled&&!s2_theme_ready(t))group_on[rows[t].group]=0;
+  if(s2_themes_enabled()&&!s2_sound_select(1))for(unsigned g=0;g<S2_MUSIC_GROUPS;g++)group_on[g]=0;
+ }
 }
 int s2_themes_save(void)
 {

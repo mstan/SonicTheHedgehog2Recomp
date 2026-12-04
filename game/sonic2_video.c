@@ -24,6 +24,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 
 enum { VIDEO_OFF, VIDEO_FIT, VIDEO_RATIO, VIDEO_STAGE };
@@ -89,6 +90,9 @@ typedef struct S2RenderContext {
 } S2RenderContext;
 static S2RenderContext s_real_render,*s_render=&s_real_render;
 static int s_requested_width=320;
+enum { SPLIT_VIEW_WIDTH=320, SPLIT_VIEW_HEIGHT=224 };
+static unsigned s_split_players[S2_MAX_PLAYERS],s_split_count;
+static struct { int camera,left,top; } s_split_origin[S2_MAX_PLAYERS];
 static uint16_t s_menu_background_row[40];
 static int s_menu_background_ready;
 enum { FADE_NONE,FADE_FROM_BLACK,FADE_TO_BLACK,FADE_FROM_WHITE,FADE_TO_WHITE };
@@ -207,18 +211,18 @@ static int competition(void)
     int mode=g_ram[0xF600]&127;
     return ram16(0xFFD8) && (mode==8 || mode==12);
 }
-static int outgoing_level(void)
+int s2_video_outgoing_level(void)
 {
     int mode=g_ram[0xF600]&127;
     return (mode==0 || mode==4) && g_ram[0xF711] &&
         (g_ram[0xB000]==1 || g_ram[0xB000]==2);
 }
 static int presented_competition(void)
-{ return competition() || (outgoing_level() && ram16(0xFFD8)); }
+{ return competition() || (s2_video_outgoing_level() && ram16(0xFFD8)); }
 static int presented_gameplay(void)
-{ return gameplay() || (outgoing_level() && !ram16(0xFFD8)); }
+{ return gameplay() || (s2_video_outgoing_level() && !ram16(0xFFD8)); }
 static int native_demo(void)
-{ return (g_ram[0xF600]&127)==8 || (outgoing_level() && ram16(0xFFF0)); }
+{ return (g_ram[0xF600]&127)==8 || (s2_video_outgoing_level() && ram16(0xFFF0)); }
 static int slot_theme(unsigned role)
 {
     return !native_demo() && (s2_video_level_zone()>>8)==12 && g_ram[0xF711] &&
@@ -294,20 +298,27 @@ static int enabled(void)
 #if GENESIS_HAS_RECOMP_NET
     if (genesis_netplay_active()) return 1;
 #endif
-    return s_mode != VIDEO_OFF;
+    return s_mode != VIDEO_OFF || s2_runtime_local_view_players()>1u;
 }
 unsigned s2_video_main_cpu_divisor(void)
 {
     /* Level_MainLoop ($4360) still waits for the real V-int every tick.
      * Expanded activation must not inherit the 7.67 MHz object's lag budget.
-     * Attract inputs also depend on the original sub-frame CPU timing.
-     * Loading, demos, special stages and opt-out retain that timing. */
+     * The departing card also runs the fully populated level before setting
+     * Level_started. Bring that loop onto the same budget when its leave
+     * flag is set. Loading and attract inputs retain their native timing. */
     int mode=g_ram[0xF600];
-    return enabled() && mode==12 && (gameplay() || competition()) && g_ram[0xF711] ? 4 : 1;
+    if (!enabled()) return 1;
+    if (mode==0x8C && g_ram[0xB080]==0x34 && ram16(0xB0BE)==0xFFFF && gameplay()) return 4;
+    return mode==12 && (gameplay() || competition()) && g_ram[0xF711] ? 4 : 1;
 }
 static int width(int dw, int dh, int nw, int nh)
 {
     if (!enabled()) return 0;
+    if (s2_runtime_local_view_players()>1u) {
+        s_requested_width=SPLIT_VIEW_WIDTH;
+        return s_requested_width;
+    }
     /* The half-pipe's operator sprites project only the native H32 track.
      * Restore the native display span rather than expose unprojected planes.
      * Keep the outgoing level wide until its objects have actually retired. */
@@ -455,15 +466,15 @@ static int source_background_scroll(const S2RenderContext *r,int camera,int line
         static const unsigned mul[]={1,3,4,5,6,7,8,9};
         return -scroll_floor((int64_t)(c*16/10)*mul[row-3],16);}
     case 11: {
-        static const uint8_t heights[]={37,23,18,7,7,2,2,48,13,19,32,64,32,19,13,48,2,2,7,7,32,18,23,37};
+        const uint8_t *heights=g_rom+0xCE6Cu; /* REV01 MCZ bands, including live image mods. */
         static const uint8_t mul[]={9,8,7,5,4,3,2,1,5,7,8,9,8,7,5,1,2,3,4,5,6,7,8,9};
-        unsigned row=scroll_segment(by&511,heights,sizeof heights);
+        unsigned row=scroll_segment(by&511,heights,24);
         return -scroll_floor((int64_t)(c*16/10)*mul[row],16);}
     case 12: /* CNZ's seven-step gradient, 1/16 ripple band, then 1/8. */
         if(by<112)return -(c+scroll_floor((int64_t)(by<0?0:by/16)*(scroll_floor(c,8)-c),8));
         return -scroll_floor(c,by<144?16:8);
     case 10: { /* OOZ emits from the bottom: factory, clouds, heat haze. */
-        int bg=scroll_background_x(r,c,0,8192),y=223-line;
+        int bg=scroll_background_x(r,c,0,8192),y=223-(by-r->frame_bg_y);
         int factory=r->frame_bg_y<80?48:r->frame_bg_y>=256?224:r->frame_bg_y-32;
         if(y<factory)return -bg;
         y-=factory;
@@ -502,6 +513,14 @@ static int background_view_base(const S2RenderContext *r,int native_camera,int v
         }
     }
     return -hs+source_background_scroll(r,native_camera,line,by)-source_background_scroll(r,view_left,line,by);
+}
+static const uint8_t *htz_mountain_table(int camera)
+{
+    /* Dynamic_HTZ's mountain strip changes with the camera separately from
+     * the plane scroll. Select both from the same viewport or rounding the
+     * rebased plane can make the small ridges move back by a pixel. */
+    unsigned phase=(uint16_t)(scroll_floor(camera,16)+scroll_floor(-camera,8)-16)%48u;
+    return g_rom+0x3FD9C+(phase&7u)*24u+((phase&0x38u)>>2);
 }
 static void capture_background_scroll(S2RenderContext *r)
 {
@@ -633,6 +652,7 @@ enum { SCENE_SPRITES = 32768, SCENE_PLACEMENTS = 1024,
        SCENE_ART_SIGNPOST = 8, SCENE_ART_CAPSULE = 32,
        SCENE_ART_EHZ_CAR = 40, SCENE_ART_MASK = 40,
        SCENE_ART_MARGIN_VIEW = 64, SCENE_ART_NATIVE_VIEW = 128 };
+#define ENDING_PLANE_PREVIEW_KEY 0xFFF80000u
 typedef struct { uint8_t pixels[4096]; unsigned ready,bytes; } NativeSpriteArt;
 typedef struct { unsigned asset,id,map,base,tiles;int zone; } NativeObjectArt;
 static const NativeObjectArt s_native_object_art[]={
@@ -889,7 +909,7 @@ void s2_video_vblank(void)
     was_active=active;last_tick=tick;last_zone=zone;last_serial=s_serial;
 }
 static unsigned s_visible_objects[144], s_visible_count;
-typedef struct { unsigned address; uint16_t x, y,slot; uint8_t id, subtype, state, loaded; } Placement;
+typedef struct { uint16_t x, y,slot; uint8_t id, subtype, state, loaded; } Placement;
 static Placement s_placements[SCENE_PLACEMENTS];
 static unsigned s_placement_count, s_placement_base;
 static int s_loader_active;
@@ -905,6 +925,28 @@ void s2_video_state(S2StateIO *io) { video_state(io, 0); }
  * replayed tick does not run -- so carrying them made the determinism probe
  * report forks in the "game" partition whenever custom video was on
  * (2026-09-25: 74 of 460 passes). A restore keeps the presented selection. */
+/* One scene frame as the used sprite prefix plus every field after the
+ * array. Validation and apply take the count from the stream. */
+static void scene_frame_state(S2StateIO *io, SceneFrame *f)
+{
+    unsigned n = f->count < SCENE_SPRITES ? f->count : SCENE_SPRITES;
+    if (io->mode) {
+        if (io->pos>io->size || sizeof n>io->size-io->pos) { io->ok=0; return; }
+        memcpy(&n,io->data+io->pos,sizeof n);
+        if (n>SCENE_SPRITES) { io->ok=0; return; }
+    }
+    S2_STATE(io,n);
+    s2_state_bytes(io,f->sprites,(size_t)n*sizeof f->sprites[0]);
+    if (io->mode) {
+        unsigned stored;
+        if (io->pos>io->size || sizeof stored>io->size-io->pos) { io->ok=0; return; }
+        memcpy(&stored,io->data+io->pos,sizeof stored);
+        if (stored!=n) { io->ok=0; return; }
+    }
+    s2_state_bytes(io,&f->count,sizeof *f-offsetof(SceneFrame,count));
+    if (io->mode==2)
+        memset(f->sprites+n,0,(size_t)(SCENE_SPRITES-n)*sizeof f->sprites[0]);
+}
 void s2_video_rb_state(S2StateIO *io) { video_state(io, 1); }
 static void video_state(S2StateIO *io, int rollback)
 {
@@ -920,7 +962,16 @@ static void video_state(S2StateIO *io, int rollback)
         if (!rollback && (saved.mode!=config.mode || saved.ratio!=config.ratio)) io->ok=0;
     }
     S2_STATE(io,saved);
-    S2_STATE(io,s_build); S2_STATE(io,s_history);
+    if (rollback) {
+        /* Only sprites[0..count) of a scene frame are ever read; the rest
+         * of the 32768-entry array is capacity, not state. The rollback
+         * stream carries the used prefix (rollback, rewind and replay
+         * snapshots were 4 x 384 KiB of capacity per tick). */
+        scene_frame_state(io,&s_build);
+        for (unsigned n=0;n<3;++n) scene_frame_state(io,&s_history[n]);
+    } else {
+        S2_STATE(io,s_build); S2_STATE(io,s_history);
+    }
     int display=s_display!=NULL;
     if (!rollback) { S2_STATE(io,s_display_frame); S2_STATE(io,display); }
     S2_STATE(io,s_serial); S2_STATE(io,s_scene_tick);
@@ -967,7 +1018,7 @@ static void video_state(S2StateIO *io, int rollback)
 static uint8_t scene_read8(unsigned a)
 {
     a &= 0xFFFFFFu;
-    return a < S2_KNUCKLES_ENDING_ROM+S2_KNUCKLES_ENDING_BYTES ? g_rom[a] : a >= 0xFF0000u ? g_ram[a & 65535u] : 0;
+    return a < 0x100000u ? g_rom[a] : a >= 0xFF0000u ? g_ram[a & 65535u] : 0;
 }
 static uint16_t scene_read16(unsigned a) { return (uint16_t)((scene_read8(a)<<8)|scene_read8(a+1)); }
 static uint32_t scene_read32(unsigned a) { return ((uint32_t)scene_read16(a)<<16)|scene_read16(a+2); }
@@ -1040,7 +1091,7 @@ static int scene_contains(int x,int lo,int hi)
     if (competition()) {
         return (x>=lo && x<hi) || (x>=s_vs_other_lo && x<s_vs_other_hi);
     }
-    return s2_runtime_campaign_online()?active_x(x):x>=lo && x<hi;
+    return s2_runtime_campaign_independent()?active_x(x):x>=lo && x<hi;
 }
 
 static void scene_mode_changed(int was_enabled)
@@ -1159,7 +1210,10 @@ enum {
     SPECIAL_FONT_K=S2_SPECIAL_FRAMES*S2_SPECIAL_TILES,
     SPECIAL_FONT_Y=SPECIAL_FONT_K+4,
     SPECIAL_HUD_NAME=SPECIAL_FONT_Y+4,
-    SPECIAL_RESULT_NAME=SPECIAL_HUD_NAME+5
+    SPECIAL_RESULT_NAME=SPECIAL_HUD_NAME+5,
+    SPECIAL_RESULT_FONT_K=SPECIAL_RESULT_NAME+8,
+    SPECIAL_RESULT_FONT_Y=SPECIAL_RESULT_FONT_K+4,
+    SPECIAL_RESULT_COUNTER_FONT=SPECIAL_RESULT_FONT_Y+4
 };
 static const S2SpecialArtFrame *special_actor_art(const uint16_t **palette)
 {
@@ -1178,6 +1232,7 @@ void s2_video_prepare_knuckles_items(void)
     static const S2KnucklesArt *cached;
     static const S2SpecialArtFrame *cached_special;
     static const S2ItemArt *cached_amy_items;
+    static const uint8_t *cached_result_font;
     static unsigned cached_native;
     static uint8_t patterns[65536];
     static uint8_t shadow_patterns[65536],shadow_lines[2048],world_lines[2048],item_lines[2048];
@@ -1187,6 +1242,8 @@ void s2_video_prepare_knuckles_items(void)
     const S2SpecialArtFrame *special=special_actor_art(&special_palette);
     const S2SpecialStageArt *amy=!strcmp(s2_party.roster.character[0],"amy")?s2_resource_amy_special():NULL;
     const S2ItemArt *amy_items=s2_resource_primary_items();
+    const uint8_t *result_font=(g_ram[0xF600]&127)==16 && g_ram[0xB800]==0x6F &&
+        custom_result_name()?s2_runtime_title_font():NULL;
     const S2DonorBank *amy_bank=!amy_items?NULL:
         !strcmp(s2_party.roster.character[0],"shadow")?s2_resource_shadow_bank():
         s2_resource_bank(!strcmp(s2_party.roster.character[0],"amy")?S2_RESOURCE_AMY:S2_RESOURCE_MEGAMIX);
@@ -1194,7 +1251,8 @@ void s2_video_prepare_knuckles_items(void)
     unsigned native=0;
     for(unsigned i=0;i<sizeof s_native_object_art/sizeof *s_native_object_art;++i)
         if(native_art_ready(s_native_object_art[i].asset))native|=1u<<i;
-    if (art!=cached || special!=cached_special || amy_items!=cached_amy_items || native!=cached_native) {
+    if (art!=cached || special!=cached_special || amy_items!=cached_amy_items ||
+        native!=cached_native || result_font!=cached_result_font) {
         memset(patterns,0,sizeof patterns);
         memset(item_lines,0,sizeof item_lines);
         /* Destruction pieces share their native atlas with title-card PLCs.
@@ -1225,6 +1283,18 @@ void s2_video_prepare_knuckles_items(void)
             for(unsigned t=SPECIAL_HUD_NAME;t<SPECIAL_HUD_NAME+5;++t)
                 item_lines[t]=GVDP_EXT_SPRITE_FORCE|3;
         }
+        if(result_font) {
+            /* The stock results alphabet omits K and Y. Use those letters
+             * from the large title font already decoded from the same ROM. */
+            memcpy(patterns+SPECIAL_RESULT_FONT_K*32,result_font+34*32,4*32);
+            memcpy(patterns+SPECIAL_RESULT_FONT_Y*32,result_font+86*32,4*32);
+            const uint8_t *letters=s2_runtime_ui_font()+14*32;
+            uint8_t *counter=patterns+SPECIAL_RESULT_COUNTER_FONT*32;
+            /* Use the cyan ink of the stock RINGS text in the results
+             * palette. The gameplay HUD's yellow is faint on this screen. */
+            for(unsigned i=0;i<26*32;++i)
+                counter[i]=(letters[i]&0xF0?0xC0:0)|(letters[i]&0x0F?0x0C:0);
+        }
         if(amy_items) {
             if(amy_items->signpost_tiles && amy_items->signpost_tiles<=78) {
                 memcpy(patterns+0x434*32,amy_items->signpost,amy_items->signpost_tiles*32);
@@ -1249,9 +1319,10 @@ void s2_video_prepare_knuckles_items(void)
             item_lines[t]=GVDP_EXT_SPRITE_FORCE|3;
     }
     cached=art;cached_special=special;cached_amy_items=amy_items;cached_native=native;
+    cached_result_font=result_font;
     /* Original grey items keep live CRAM. The signpost patch and tagged
      * world objects select a separate, native-timed Knuckles palette. */
-    int have_patterns=art || special || amy_items;
+    int have_patterns=art || special || amy_items || result_font;
     gvdp_set_sprite_patterns_bank(0,have_patterns?patterns:NULL,have_patterns?sizeof patterns:0,item_lines);
     const S2DonorBank *shadow=s2_party.shadow_enabled?s2_resource_shadow_bank():NULL;
     int selected=0;
@@ -1528,9 +1599,7 @@ void s2_video_special_actor(const GVDP *v,int line,uint32_t *out,int width)
 static void special_results_begin(void)
 {
     memset(&s_ss_result_build,0,sizeof s_ss_result_build);
-    if((g_ram[0xF600]&127)!=16 || s2_party.roster.slots!=1 ||
-       (strcmp(s2_party.roster.character[0],"knuckles") && strcmp(s2_party.roster.character[0],"amy")) ||
-       g_ram[0xB800]!=0x6F)return;
+    if((g_ram[0xF600]&127)!=16 || !custom_result_name() || g_ram[0xB800]!=0x6F)return;
     SpecialResultFrame *f=&s_ss_result_build;
     f->got_emerald=g_ram[0xFFB0];f->main_routine=g_ram[0xB824];
     for(unsigned o=0xB000;o<0xD400 && f->count<16;o+=64) {
@@ -1575,16 +1644,79 @@ static unsigned special_results_emit(uint8_t sat[640],unsigned count,
     }
     return count;
 }
+static unsigned result_letter_width(char letter);
+static int special_result_name_frame(unsigned frame)
+{
+    /* Headings GOT A/HAS ALL THE and the nonzero/zero P1 ring rows. */
+    return frame==1 || frame==22 || frame==13 || frame==18;
+}
+static unsigned special_results_retitle(uint8_t sat[640],unsigned count,
+                                        const SpecialResultActor *actor,const char *name)
+{
+    static const uint16_t tiles[26]={
+        ['A'-'A']=2,['C'-'A']=6,['D'-'A']=0xA,['E'-'A']=0x580,
+        ['G'-'A']=0xE,['H'-'A']=0x12,['I'-'A']=0x16,['K'-'A']=SPECIAL_RESULT_FONT_K,
+        ['L'-'A']=0x18,['M'-'A']=0x1C,['N'-'A']=0x584,['O'-'A']=0x588,
+        ['S'-'A']=0x2A,['T'-'A']=0x2E,['U'-'A']=0x32,['W'-'A']=0x36,
+        ['Y'-'A']=SPECIAL_RESULT_FONT_Y
+    };
+    unsigned mapping=0x14ED0+scene_read16(0x14ED0+actor->frame*2);
+    unsigned pieces=scene_read16(mapping);
+    int tally=actor->frame==13 || actor->frame==18;
+    unsigned stock_name=tally?2:5;
+    int advance=0;
+    for(const char *letter=name;*letter;++letter)advance+=tally?8:(int)result_letter_width(*letter);
+    int delta=advance-(tally?40:72);
+    int x=(int16_t)scene_read16(mapping+8)-(tally?0:delta/2);
+    S2SpecialResultArtFrame row={0};
+    for(const char *letter=name;*letter;++letter) {
+        unsigned tile=tally?SPECIAL_RESULT_COUNTER_FONT+*letter-'A':tiles[*letter-'A'];
+        unsigned glyph_width=tally?8:result_letter_width(*letter);
+        unsigned size=tally?0x80:((glyph_width/8-1)<<2)|1;
+        if(tile==SPECIAL_RESULT_FONT_K || tile==SPECIAL_RESULT_FONT_Y)size|=0x80;
+        row.pieces[row.count++]=(S2SpecialPiece){
+            .x=x,.y=tally?4:0,.size=(uint8_t)size,.attr=(uint16_t)((tally?0xA000:0x8000)|tile)
+        };
+        x+=(int)glyph_width;
+    }
+    count=special_results_emit(sat,count,&row,actor->x,actor->y,0);
+    /* Keep GOT A / HAS ALL THE in the original atlas and move the whole row
+     * around its native center. The result object still owns its slide. */
+    row.count=0;
+    for(unsigned i=stock_name;i<pieces && row.count<S2_SS_RESULT_PIECES;++i) {
+        unsigned piece=mapping+2+i*8;
+        /* Move RINGS with the lead name. The native digit cells stay put. */
+        int shift=tally?(i<5?delta:0):delta-delta/2;
+        row.pieces[row.count++]=(S2SpecialPiece){
+            .x=(int16_t)scene_read16(piece+6)+shift,.y=(int8_t)scene_read8(piece),
+            .size=(uint8_t)scene_read8(piece+1),.attr=scene_read16(piece+2)
+        };
+    }
+    return special_results_emit(sat,count,&row,actor->x,actor->y,0);
+}
 void s2_video_special_results(const GVDP *v,int line,uint32_t *out,int width)
 {
     static SpecialResultFrame picture;static int valid;
-    int amy=!strcmp(s2_party.roster.character[0],"amy");
-    const S2KnucklesArt *knuckles=!strcmp(s2_party.roster.character[0],"knuckles")?s2_resource_knuckles_art():NULL;
-    const S2SpecialStageArt *amy_art=amy?s2_resource_amy_special():NULL;
-    const S2SpecialResultArtFrame *art=knuckles?knuckles->special_results:amy_art?amy_art->results:NULL;
+    static int amy;
+    static const char *name;
+    static const S2SpecialResultArtFrame *art;
     if(!line) {
         valid=0;
-        if(art && s2_party.roster.slots==1 && (v->reg[12]&15)==1) {
+        name=custom_result_name();
+        art=NULL;amy=0;
+        if(name && s2_party.roster.slots==1) {
+            if(!strcmp(s2_party.roster.character[0],"amy")) {
+                const S2SpecialStageArt *donor=s2_resource_amy_special();
+                if(donor){art=donor->results;amy=1;}
+                else name=NULL;
+            } else if(!strcmp(s2_party.roster.character[0],"knuckles")) {
+                const S2KnucklesArt *donor=s2_resource_knuckles_art();
+                if(donor)art=donor->special_results;
+                else name=NULL;
+            }
+        }
+        if(!art && !s2_runtime_title_font())name=NULL;
+        if(name && (v->reg[12]&15)==1) {
             const SpecialResultFrame *best=NULL;unsigned table=(v->reg[5]&127u)<<9;
             for(unsigned i=0;i<4;++i) {
                 const SpecialResultFrame *f=i==3?&s_ss_result_display:&s_ss_result_history[i];
@@ -1595,14 +1727,15 @@ void s2_video_special_results(const GVDP *v,int line,uint32_t *out,int width)
             if(best){picture=*best;s_ss_result_display=*best;valid=1;}
         }
     }
-    if(!valid || !art || !(v->reg[1]&64) || (v->reg[12]&15)!=1)return;
+    if(!valid || !name || !(v->reg[1]&64) || (v->reg[12]&15)!=1)return;
     unsigned table=(v->reg[5]&127u)<<9,slot=0;int affected=0;
     for(unsigned n=0;n<80 && slot<80;++n) {
         const uint8_t *p=picture.sat+slot*8;
         if(picture.owner[slot]) {
             int y=((p[0]<<8)|p[1])-128,h=((p[2]&3)+1)*8;
             const SpecialResultActor *a=&picture.actors[picture.owner[slot]-1];
-            if((line>=y && line<y+h) || (line>=a->y && line<a->y+16))affected=1;
+            if((art || special_result_name_frame(a->frame)) &&
+               ((line>=y && line<y+h) || (line>=a->y && line<a->y+16)))affected=1;
         }
         slot=p[3]&127;if(!slot)break;
     }
@@ -1610,16 +1743,19 @@ void s2_video_special_results(const GVDP *v,int line,uint32_t *out,int width)
     GVDP copy=*v;uint8_t sat[640]={0};unsigned count=0,seen=0;slot=0;
     for(unsigned n=0;n<80 && slot<80;++n) {
         const uint8_t *native=picture.sat+slot*8;unsigned owner=picture.owner[slot];
-        if(owner) {
+        if(owner && (art || special_result_name_frame(picture.actors[owner-1].frame))) {
             unsigned i=owner-1;
             if(!(seen&(1u<<i))) {
                 seen|=1u<<i;const SpecialResultActor *a=&picture.actors[i];unsigned frame=a->frame;
-                int offset=amy?0:frame==1?80:frame==22?(picture.got_emerald?68:80):0;
-                count=special_results_emit(sat,count,&art[frame],a->x+offset,a->y,amy);
-                if(!amy && (frame==1 || frame==22) && picture.got_emerald) {
-                    int name_x=a->x+(frame==22?-36:8),hardware_x=name_x+128;
-                    int visible=picture.main_routine>=0x30?hardware_x>32:hardware_x>=80 && hardware_x<=512;
-                    if(visible)count=special_results_emit(sat,count,&art[29],name_x,a->y,0);
+                if(!art)count=special_results_retitle(sat,count,a,name);
+                else {
+                    int offset=amy?0:frame==1?80:frame==22?(picture.got_emerald?68:80):0;
+                    count=special_results_emit(sat,count,&art[frame],a->x+offset,a->y,amy);
+                    if(!amy && (frame==1 || frame==22) && picture.got_emerald) {
+                        int name_x=a->x+(frame==22?-36:8),hardware_x=name_x+128;
+                        int visible=picture.main_routine>=0x30?hardware_x>32:hardware_x>=80 && hardware_x<=512;
+                        if(visible)count=special_results_emit(sat,count,&art[29],name_x,a->y,0);
+                    }
                 }
             }
         } else if(count<80)memcpy(sat+count++*8,native,8);
@@ -1643,27 +1779,37 @@ static void add_mapping(SceneFrame *dst,uint32_t *keys,uint32_t owner,unsigned m
 {
     unsigned p=map;int count=1;
     const NativeObjectArt *binding=native_object_binding(owner>>16,map,gfx);
-    if(!static_mapping) {
+    const S2EndingFrame *ending=map==S2_ENDING_JUMP_MAP ? s2_runtime_ending_frame(map,frame) : NULL;
+    if(ending) {
+        count=(int)ending->count;
+    } else if(!static_mapping) {
         p+=(int16_t)scene_read16(p+(frame&255u)*2u);
         count=scene_read16(p);p+=2;
     }
     if(count>1024)return;
     for(int n=0;n<count && dst->count<SCENE_SPRITES;++n,p+=8) {
-        int dy=(int8_t)scene_read8(p),size=scene_read8(p+1)&15;
-        int dx=(int16_t)scene_read16(p+6);
+        const S2EndingPiece *piece=ending ? &ending->pieces[n] : NULL;
+        int dy=piece ? piece->y : (int8_t)scene_read8(p);
+        int size=piece ? piece->size : scene_read8(p+1)&15;
+        int dx=piece ? piece->x : (int16_t)scene_read16(p+6);
         int vs=presented_competition();
-        uint16_t attr=(uint16_t)(scene_read16(p+(vs?4:2))+gfx);
+        uint16_t attr=(uint16_t)((piece ? piece->attr : scene_read16(p+(vs?4:2)))+gfx);
         if(flags&1){dx=-dx-(((size>>2)&3)+1)*8;attr^=0x800;}
         if(flags&2){dy=-dy-((size&3)+1)*8;attr^=0x1000;}
-        if(!(flags&0x4000) && !vs && !s2_runtime_campaign_online() &&
+        if(!(flags&0x4000) && !vs && !s2_runtime_campaign_independent() &&
            (y+dy>=224 || y+dy+((size&3)+1)*8<=0))continue;
         if(keys) {
             /* Asteron's lit frame inserts an eye before the same two body
              * pieces. Keep their identities across the animation change. */
-            unsigned piece=(unsigned)n;
+            unsigned piece_index=(unsigned)n;
             if(map==0x38A96 && (frame&255u)==1 && !static_mapping)
-                piece=n?(unsigned)n-1u:2u;
-            keys[dst->count]=owner|piece;
+                piece_index=n?(unsigned)n-1u:2u;
+            /* Obj48 retracts and extends its pipe around the four ball
+             * quadrants. Across poses the piece ordinals are different
+             * geometry; only interpolate its camera and completed pose. */
+            if(map==0x254FE && frame<8 && !static_mapping)
+                piece_index=frame*16u+(unsigned)n;
+            keys[dst->count]=owner|piece_index;
         }
         SceneSprite *q=&dst->sprites[dst->count++];
         memset(q,0,sizeof *q); /* Serialized padding must be deterministic. */
@@ -1686,6 +1832,11 @@ static void add_mapping(SceneFrame *dst,uint32_t *keys,uint32_t owner,unsigned m
         }
         if(flags&0x20000)q->art=(uint8_t)(1+((q->attr&2047)<0x518?
             S2_NATIVE_ROBOTNIK_UPPER:S2_NATIVE_ROBOTNIK_LOWER));
+        if(owner==ENDING_PLANE_PREVIEW_KEY) {
+            unsigned tile=attr&2047u;
+            if(tile==0x7A0)q->art=1+S2_NATIVE_ENDING_TAILS_PILOT;
+            else if(tile==0x780)q->art=1+S2_NATIVE_ENDING_SONIC_PILOT;
+        }
         if(flags&0x8000)q->art|=SCENE_ART_NATIVE_VIEW;
         if(flags&0x10000)q->art|=SCENE_ART_MARGIN_VIEW;
         unsigned art=vs?0:map==0x195BE?SCENE_ART_SIGNPOST:map==0x3F436?SCENE_ART_CAPSULE:
@@ -1702,21 +1853,28 @@ static void add_mapping(SceneFrame *dst,uint32_t *keys,uint32_t owner,unsigned m
     }
 }
 
-static void load_placements(void)
+static void load_placements(S2StagePlacementView campaign)
 {
-    unsigned zone=ram16(0xFE10),index=((zone>>8)*4u)+((zone&1u)*2u);
-    unsigned base=0xE6800u+(int16_t)scene_read16(0xE6800u+index);
-    if (competition() && g_ram[0xFE10]==12) base=(zone&1)?0x18492:0x1802A;
-    unsigned campaign=s2_runtime_stage_layout(zone>>8,zone&255u);
-    if(campaign) base=campaign;
+    unsigned zone=ram16(0xFE10),base;
+    if(campaign.data) {
+        base=0x80000000u|zone; /* Host cache identity for the campaign stage. */
+    } else {
+        unsigned index=((zone>>8)*4u)+((zone&1u)*2u);
+        base=0xE6800u+(int16_t)scene_read16(0xE6800u+index);
+        if(competition() && g_ram[0xFE10]==12) base=(zone&1)?0x18492:0x1802A;
+    }
     if(base==s_placement_base && s_placement_count)return;
     s_placement_base=base;s_placement_count=0;unsigned state=1;
-    unsigned limit=campaign?S2_STAGE_LAYOUT_ROM+S2_STAGE_LAYOUT_BYTES:0x100000u;
-    for(unsigned p=base;p+6<=limit && s_placement_count<SCENE_PLACEMENTS;p+=6) {
-        unsigned x=scene_read16(p);if(x==65535u)break;
+    if(!campaign.data && base>=0x100000u)return;
+    const uint8_t *records=campaign.data?campaign.data:g_rom+base;
+    size_t bytes=campaign.data?campaign.bytes:0x100000u-base;
+    for(size_t p=0;p+6<=bytes && s_placement_count<SCENE_PLACEMENTS;p+=6) {
+        const uint8_t *record=records+p;
+        unsigned x=(unsigned)record[0]<<8|record[1];
+        if(x==65535u)break;
         Placement *q=&s_placements[s_placement_count++];
-        q->address=p;q->x=(uint16_t)x;q->y=scene_read16(p+2);
-        q->id=scene_read8(p+4);q->subtype=scene_read8(p+5);
+        q->x=(uint16_t)x;q->y=(uint16_t)(record[2]<<8|record[3]);
+        q->id=record[4];q->subtype=record[5];
         q->state=(uint8_t)((q->y&0x8000)?state++:0);q->loaded=0;q->slot=0;
     }
 }
@@ -1729,10 +1887,10 @@ static int placement_alive(Placement *p)
     }
     return 0;
 }
-static void spawn_scene(void)
+static void spawn_scene_from_layout(S2StagePlacementView campaign)
 {
     if (competition()) activation_bounds(ram16(0xEE20),enabled()?s_requested_width:320,&s_vs_other_lo,&s_vs_other_hi);
-    load_placements();s_loader_active=1;
+    load_placements(campaign);s_loader_active=1;
     if (competition()) {
         /* Replace the native six fixed object blocks with the same bounded
          * global pool used by expanded single-player worlds. Both viewports
@@ -1751,7 +1909,7 @@ static void spawn_scene(void)
     }
     int camera=ram16(0xEE00),w=enabled()?s_requested_width:320;
     int lo,hi;activation_bounds(camera,w,&lo,&hi);
-    if (s2_runtime_campaign_online()) campaign_cells();
+    if (s2_runtime_campaign_independent()) campaign_cells();
     int player=ram16(0xB008);s_pool_pressure=0;
     for(unsigned i=0;i<s_placement_count;++i) {
         Placement *p=&s_placements[i];
@@ -1765,7 +1923,7 @@ static void spawn_scene(void)
             if(p->loaded || !scene_contains(p->x,lo,hi))continue;
             if(p->state && (g_ram[0xFC02+p->state]&128)){p->loaded=1;continue;}
             int d=abs((int)p->x-player);
-            if (s2_runtime_campaign_online() || competition()) for (unsigned n=1;n<S2_MAX_PLAYERS;++n) {
+            if (s2_runtime_campaign_independent() || competition()) for (unsigned n=1;n<S2_MAX_PLAYERS;++n) {
                 int x,y;
                 if (s2_runtime_player_position(n,&x,&y) && abs((int)p->x-x)<d) d=abs((int)p->x-x);
             }
@@ -1774,7 +1932,7 @@ static void spawn_scene(void)
         if(best<0)break;
         Placement *p=&s_placements[best];unsigned o;
         for(o=0xB400;o<0xD000 && g_ram[o];o+=64){}
-        if(o==0xD000){++s_pool_pressure;if(s2_runtime_campaign_online())s_streaming_pressure=1;break;}
+        if(o==0xD000){++s_pool_pressure;if(s2_runtime_campaign_independent())s_streaming_pressure=1;break;}
         write16(o+8,p->x);write16(o+12,p->y&4095);
         unsigned flip=(p->y>>13)&3;
         write8(o+1,flip);write8(o+0x22,flip);write8(o+0x23,p->state);
@@ -1785,9 +1943,14 @@ static void spawn_scene(void)
     unsigned r=0,l=0,rs=1,ls=1;
     while(r<s_placement_count && s_placements[r].x<(unsigned)((camera&~127)+640)){rs+=s_placements[r].state!=0;++r;}
     while(l<s_placement_count && (int)s_placements[l].x<((camera-128)&~127)){ls+=s_placements[l].state!=0;++l;}
-    write32(0xF770,s_placement_base+r*6);write32(0xF774,s_placement_base+l*6);
+    unsigned base=campaign.data?0:s_placement_base;
+    write32(0xF770,base+r*6);write32(0xF774,base+l*6);
     write8(0xFC00,rs);write8(0xFC01,ls);write16(0xF76E,camera&0xFF80);
     write16(0xF7DA,(camera-128)&0xFF80);
+}
+static void spawn_scene(void)
+{
+    spawn_scene_from_layout((S2StagePlacementView){0});
 }
 static unsigned rings_end(void)
 {
@@ -1914,13 +2077,14 @@ static void ending_birth_preview(SceneFrame *dst,uint32_t *keys,unsigned priorit
         if(x+64<=left || x-64>=right)continue;
         unsigned frame=p->frame;
         if(p->id==0xCD)frame=(unsigned)scroll_floor(-(int64_t)p->tick-1,6)&1u;
-        /* Presentation-only scenery is clipped to the added margins. Native
-         * positions, animation, allocation and random sequence stay untouched.
-         * A birth-clock key remains stable as the lookahead distance shrinks. */
+        /* A predicted cloud can span the right edge of H40 before the
+         * native object submits it. Compose its complete mapping in the
+         * wide view so the handoff cannot clip the part inside H40.
+         * Bird previews retain their margin clip. */
         uint32_t key=0xE0000000u|(((ram16(0xB132)+p->tick)&4095u)<<16)|
                      (p->id==0xCD?0x8000u:0);
         add_mapping(dst,keys,key,p->id==0xCB?0x3B32C:0x11E1C,frame,
-                    p->id==0xCB?0x654F:0x594,0x10004,x,y,0,0);
+                    p->id==0xCB?0x654F:0x594,p->id==0xCB?4:0x10004,x,y,0,0);
     }
 }
 static void ending_fall_clouds(SceneFrame *dst,uint32_t *keys,unsigned priority,int width)
@@ -1957,7 +2121,10 @@ static void ending_plane_preview(SceneFrame *dst,uint32_t *keys,int width)
      * Extend that very approach backwards from the native CA countdown.
      * The allocation tick(countdown0) is covered until CC actually publishes. */
     int ticks=ram16(0xB13C);
-    add_mapping(dst,keys,0xFFF80000u,0x3AFF2,ram16(0xFF70)==2?4:0,0x8500,0x10004,
+    /* The native approach runs a four-frame propeller cycle from frame 0.
+     * Continue it backward so the margin entrance joins the native phase. */
+    unsigned frame=((96u-(unsigned)ticks)&3u)+(ram16(0xFF70)==2?4u:0u);
+    add_mapping(dst,keys,ENDING_PLANE_PREVIEW_KEY,0x3AFF2,frame,0x8500,0x10004,
         -16-ticks,192+ticks/2,0,0);
 }
 static void wfz_robotnik_preview(SceneFrame *dst,uint32_t *keys,int width,int cam,int cy,int read_only)
@@ -2129,8 +2296,8 @@ static void parked_boss(SceneFrame *dst,uint32_t *keys,unsigned priority,
 static int ending_parked_player(unsigned o)
 {
     if(o!=0xB000 || g_ram[0xF600]!=0x20 || g_ram[0xB100]!=0xCA ||
-       ram16(0xF750)==2 || ram16(o+8)!=512 || ram16(o+12)!=0)return 0;
-    /* sub_A58C parks the ordinary player outside H40 while the native
+       ram16(o+8)!=512 || ram16(o+12)!=0)return 0;
+    /* sub_A594 parks the player outside H40 while the native
      * ending picture owns Sonic/Tails. That staging pose is not scenery. */
     for(unsigned p=0xB140;p<0xD000;p+=64)
         if(g_ram[p]==0xCC && g_ram[p+0x24]==2 &&
@@ -2147,8 +2314,21 @@ static void capture_objects_into(SceneFrame *dst,int render_width,int read_only,
     dst->camera_x=cam;dst->camera_y=cy;
     dst->native_hscroll=(int16_t)ram16(0xE000);dst->native_vscroll=ram16(0xF616);
     s2_runtime_published_actors(&dst->actors);
-    for (unsigned p=0;p<S2_MAX_PLAYERS;++p) player_camera(p,&dst->views[p][0],&dst->views[p][1]);
-    int campaign=s2_runtime_campaign_online();
+    unsigned local_views=s2_runtime_local_view_players();
+    const SceneFrame *previous=&s_history[s_serial%3];
+    int freeze_views=dst->scene==1 && g_ram[0xB024]>=6 &&
+        previous->serial && previous->scene==1;
+    for (unsigned p=0;p<S2_MAX_PLAYERS;++p) {
+        if (p && freeze_views && (local_views&(1u<<p))) {
+            /* The native death loop freezes the other players. Keep the
+             * last published view instead of following death/recovery state. */
+            dst->views[p][0]=previous->views[p][0];
+            dst->views[p][1]=previous->views[p][1];
+        } else {
+            player_camera(p,&dst->views[p][0],&dst->views[p][1]);
+        }
+    }
+    int campaign=s2_runtime_campaign_independent();
     int runoff[2]={0,0};
     if(!vs && render_width>320)for(unsigned p=0;p<2;++p) {
         int x=ram16(0xB008+p*64);
@@ -2263,13 +2443,19 @@ static void capture_objects_into(SceneFrame *dst,int render_width,int read_only,
                     if(!visible_y && render_width<=320)continue;
                 }
                 if (vs) {
-                    int visible=0;
+                    int visible=0,root_visible=0;
+                    int px=ram16(o+8),height=(flags&16)?g_ram[o+(multi?0x14:0x16)]:0;
                     for (unsigned p=0;p<2;++p) {
+                        if(px+radius<vs_left[p] || px-radius>=vs_left[p]+render_width)continue;
                         int dy=(int16_t)(ram16(o+12)-ram16(p?0xEE24:0xEE04));
-                        int px=ram16(o+8);
-                        if (px+radius>=vs_left[p] && px-radius<vs_left[p]+render_width && dy>=-32 && dy<256) visible=1;
+                        int visible_root=dy>=-32 && dy<256;
+                        root_visible|=visible_root;
+                        /* A long vine can hang into the picture above the
+                         * root cutoff. Draw it without changing native AI. */
+                        visible|=visible_root || (height && dy+height>=0 && dy-height<224);
                     }
                     if (!visible) continue;
+                    visible_y=root_visible;
                 }
                 /* Dormant WFZ lasers use on_screen as their activation
                  * trigger (loc3BAD2). A margin preview must not start their
@@ -2353,7 +2539,7 @@ static void capture_objects(void)
 {
     /* Expanded presentation must not mark offscreen demo objects visible:
      * that bit also controls native AI and the outgoing display queue. */
-    int read_only=native_demo() || outgoing_level();
+    int read_only=native_demo() || s2_video_outgoing_level();
     if(read_only)s_visible_count=0;
     capture_objects_into(&s_build,s_requested_width,read_only,
         s_interpolation_enabled && !competition()?s_build_keys:NULL);
@@ -2437,8 +2623,10 @@ int s2_video_hook(uint32_t pc)
     case 0x23C6: s_donor_fade=(DonorFade){FADE_FROM_BLACK,0};break;
     case 0x246A: s_donor_fade=(DonorFade){FADE_TO_BLACK,0};break;
     case 0x24E8: s_donor_fade=(DonorFade){FADE_FROM_WHITE,0};break;
-    case 0x2592: s_donor_fade=(DonorFade){FADE_TO_WHITE,0};break;
-    case 0x23FE: case 0x248A: case 0x2522: case 0x25B2:
+    case 0x2592:
+    case 0x3D9BE: /* The Death Egg escape updates the native palette directly. */
+        s_donor_fade=(DonorFade){FADE_TO_WHITE,0};break;
+    case 0x23FE: case 0x248A: case 0x2522: case 0x25B2: case 0x3D9D6:
         if(s_donor_fade.steps<22)++s_donor_fade.steps;
         break;
     }
@@ -2498,11 +2686,20 @@ int s2_video_hook(uint32_t pc)
     /* The native demo fade changes mode before continuing RunObjects and
      * BuildSprites for sixty ticks. Keep its displayed mapping format and
      * publication alive, while all loading and CPU timing remain native. */
-    if(enabled() && outgoing_level()) {
+    if(enabled() && s2_video_outgoing_level()) {
         if(pc==0x16604)capture_objects();
         if(presented_competition()?(pc==0x16B90 || pc==0x16B98):
                                   (pc==0x16712 || pc==0x1671A))publish_sprites();
         return 0;
+    }
+    if(pc==0x17AA4) {
+        S2StagePlacementView campaign=s2_runtime_stage_layout(g_ram[0xFE10],g_ram[0xFE11]);
+        if(campaign.data) {
+            if(!g_ram[0xF76C]) s2_stage_layout_prepare(campaign,g_ram);
+            if(gameplay() && (enabled() || s_loader_active)) spawn_scene_from_layout(campaign);
+            else s2_stage_layout_stream(campaign,g_ram);
+            return 1;
+        }
     }
     /* Attract inputs target the original object timing and fixed 2P pools.
      * Keep wide presentation, but let the native loaders/cullers run. */
@@ -2540,7 +2737,7 @@ int s2_video_hook(uint32_t pc)
         unsigned o=g_cpu.A[0]&65535u;
         int lo,hi;activation_bounds(ram16(0xEE00),s_requested_width,&lo,&hi);
         int behind=(ram16(o+8)&~127)<lo;
-        if(s2_runtime_campaign_online())behind=!active_x(ram16(o+8));
+        if(s2_runtime_campaign_independent())behind=!active_x(ram16(o+8));
         g_cpu.SR=(uint16_t)((g_cpu.SR&~8u)|(behind?8u:0u));
         return 0;
     }
@@ -2565,7 +2762,7 @@ int s2_video_hook(uint32_t pc)
         int radius=pc==0x16F3E?g_ram[o+0x19]:0;
         int left=view_left(ram16(0xEE00),s_requested_width);
         g_cpu.D[0]=(x+radius<left || x-radius>=left+s_requested_width || y<0 || y>=224)?1:0;
-        if (s2_runtime_campaign_online()) g_cpu.D[0]=!active_x(x);
+        if (s2_runtime_campaign_independent()) g_cpu.D[0]=!active_x(x);
         g_cpu.SR=(uint16_t)((g_cpu.SR&~15u)|(g_cpu.D[0]?0:4));
         return 1;
     }
@@ -2663,101 +2860,170 @@ static void select_scene(const GVDP *v)
         s_display=&s_display_frame;
     }
 }
+typedef struct {
+    int x,y;
+    uint8_t first,last;
+} SpriteProjection;
+enum { FRACTIONAL_ROWS=224, MAX_FRACTIONAL_SPRITE_ROWS=32 };
+static SpriteProjection s_fractional_projection[SCENE_SPRITES];
+static uint16_t s_fractional_row_sprite[SCENE_SPRITES*MAX_FRACTIONAL_SPRITE_ROWS];
+static unsigned s_fractional_row_offset[FRACTIONAL_ROWS+1];
+static int s_fractional_sprites_ready;
+static int s_fractional_background_width[16];
+
+static void project_sprite(const SceneSprite *sprite,unsigned index,int width,int origin,
+                           int *base,int *y)
+{
+    unsigned anchor=sprite->hud&3u;
+    int foreground=(sprite->hud&SCENE_FOREGROUND_SCREEN)!=0;
+    int world=!foreground && !anchor && (s_display->scene==1 || s_display->scene==3);
+    int x=sprite->x;
+    *y=sprite->y;
+    if(world) {
+        if(s_interpolating)interpolation_sprite(index,&x,y);
+        x+=s_display->camera_x-s_camera;
+        *y+=s_display->camera_y-s_camera_y;
+    }
+    if(foreground) {
+        unsigned camera=(unsigned)(s_left+(width-320)/2)&1023;
+        *base=x+(width-320)/2-(int)((camera>>1)+(camera>>2));
+        *y-=(int)(((unsigned)s_camera_y>>1)&63);
+    } else *base=x+(anchor==1?0:anchor==2?(width-320)/2:origin);
+}
+
+static void prepare_fractional_sprites(int width,int origin)
+{
+    /* H40 fractional pictures have at most four 8-line cells per sprite.
+     * Write row lists in publication order so native SAT priority survives. */
+    unsigned cursor[FRACTIONAL_ROWS]={0};
+    for(unsigned n=0;n<s_display->count;++n) {
+        const SceneSprite *sprite=&s_display->sprites[n];
+        SpriteProjection *pose=&s_fractional_projection[n];
+        project_sprite(sprite,n,width,origin,&pose->x,&pose->y);
+        int bottom=pose->y+((sprite->size&3)+1)*8;
+        pose->first=pose->last=0;
+        if(pose->y>=FRACTIONAL_ROWS || bottom<=0)continue;
+        pose->first=(uint8_t)(pose->y>0?pose->y:0);
+        pose->last=(uint8_t)(bottom<FRACTIONAL_ROWS?bottom:FRACTIONAL_ROWS);
+        for(unsigned row=pose->first;row<pose->last;++row)++cursor[row];
+    }
+    unsigned used=0;
+    for(unsigned row=0;row<FRACTIONAL_ROWS;++row) {
+        s_fractional_row_offset[row]=used;
+        used+=cursor[row];
+        cursor[row]=s_fractional_row_offset[row];
+    }
+    s_fractional_row_offset[FRACTIONAL_ROWS]=used;
+    for(unsigned n=0;n<s_display->count;++n) {
+        const SpriteProjection *pose=&s_fractional_projection[n];
+        for(unsigned row=pose->first;row<pose->last;++row)
+            s_fractional_row_sprite[cursor[row]++]=(uint16_t)n;
+    }
+    s_fractional_sprites_ready=1;
+}
+
+static void draw_scene_sprite_row(const GVDP *v,const SceneSprite *s,int line,
+                                  uint32_t *out,int width,int origin,const uint32_t *palette,
+                                  int base,int y,int cell_height)
+{
+    int cw=((s->size>>2)&3)+1,ch=(s->size&3)+1;
+    unsigned anchor=s->hud&3u;
+    int foreground=(s->hud&SCENE_FOREGROUND_SCREEN)!=0;
+    int world=!foreground && !anchor && (s_display->scene==1 || s_display->scene==3);
+    int repeat=foreground || ((s->hud&SCENE_WATER_REPEAT) && world &&
+        (width>320 || s_frame_campaign_view));
+    int period=foreground?768:384;
+    int iy=line-y;
+    if(s->attr&0x1000)iy=ch*cell_height-1-iy;
+    for(int i=0;i<cw*8;++i) {
+        int x=base+i;
+        /* Clip only the dormant story actor's added margins. The live
+         * viewport origin includes clamping and each campaign view, so
+         * even a partially entering body preserves its native center. */
+        if((s->art&SCENE_ART_NATIVE_VIEW) && (x<origin || x>=origin+320))continue;
+        if((s->art&SCENE_ART_MARGIN_VIEW) && (width<=320 || (x>=origin && x<origin+320)))continue;
+        if(repeat) {x%=period;if(x<0)x+=period;}
+        else if(x<0 || x>=width || (s_priority[x]&2))continue;
+        /* Stage objects may be queued before their title PLC finishes.
+         * Their native offscreen positions become visible only in added
+         * margins. Respect the displayed opaque card there, including
+         * high-priority Tornado pieces, without changing native pixels,
+         * screen-space card glyphs/HUD, or the revealed stage. */
+        int card_origin=(width-320)/2;
+        if(width>320 && !anchor && !foreground &&
+           (x<card_origin || x>=card_origin+320) && (s_priority[x]&ROW_CARD_COVERED))continue;
+        int ix=(s->attr&0x800)?cw*8-1-i:i;
+        uint16_t cell=(uint16_t)((s->attr&0xE000u)|
+            (((s->attr&2047u)+(unsigned)(ix/8*ch+iy/cell_height))&2047u));
+        uint32_t custom=0;
+        int knux=anchor==1 && s2_video_knuckles_hud_pixel(v,cell,ix,iy,&custom);
+        uint8_t p=knux?(custom!=0):native_scene_pixel(v,s->hud,cell,ix,iy,width);
+        unsigned object_art=s->art&~(SCENE_ART_NATIVE_VIEW|SCENE_ART_MARGIN_VIEW);
+        if(!knux && object_art) {
+            unsigned asset=object_art-1;
+            const NativeObjectArt *binding=native_asset_binding(asset);
+            unsigned base=binding?binding->base:asset==S2_NATIVE_OOZ_BLOCK_VERT?0x332:
+                asset==S2_NATIVE_OOZ_BLOCK_HORIZ?0x3FF:asset==S2_NATIVE_CNZ_PLUNGER_VERT?0x422:
+                asset==S2_NATIVE_CNZ_PLUNGER_DIAG?0x402:asset==S2_NATIVE_ROBOTNIK_UPPER?0x500:
+                asset==S2_NATIVE_ROBOTNIK_LOWER?0x564:asset==S2_NATIVE_DEZ_WINDOW?0x378:
+                asset==S2_NATIVE_ENDING_TAILS_PILOT?0x7A0:asset==S2_NATIVE_ENDING_SONIC_PILOT?0x780:0x39D;
+            p=native_asset_pixel(v,asset,base,cell,ix,iy,width);
+        }
+        if (s->size&0x80) {
+            unsigned bytes=0;const uint8_t *patterns=gvdp_sprite_patterns(s->size,&bytes);
+            unsigned at=(cell&2047)*((v->reg[12]&6)==6?64:32)+(iy&(((v->reg[12]&6)==6)?15:7))*4+(ix&7)/2;
+            if (patterns && at<bytes) p=(ix&1)?patterns[at]&15:patterns[at]>>4;
+            p=(uint8_t)((cell>>9&48)|p); /* native palette, including water/fades */
+            if (!(p&15)) p=0;
+        }
+        if(!p)continue;
+        /* This immutable native window is independent of character and
+         * special-stage pattern banks, including their palette maps. */
+        int extra=object_art==1+S2_NATIVE_DEZ_WINDOW?0:
+            gvdp_sprite_palette_line(s->size,cell&2047,(cell>>13)&3);
+        if (extra) {
+            custom=genesis_dac_cram_to_argb(gvdp_ext_color(line,extra,p&15),GENESIS_DAC_NORMAL);
+            knux=1;
+        }
+        /* Native boss hits toggle palette1 ink1. Its capsule is normally
+         * outside that view; wider presentation retains its black ink. */
+        if((s->hud&SCENE_ART_MASK)==SCENE_ART_CAPSULE && p==17 && v->cram[17]==0xEEE) {
+            custom=genesis_dac_cram_to_argb(s2_video_donor_color(0),GENESIS_DAC_NORMAL);
+            knux=1;
+        }
+        for(;x<width;x+=period) {
+            if(!(s_priority[x]&2)) {
+                s_priority[x]|=2;
+                if(anchor || (s->attr&0x8000) || !(s_priority[x]&1))
+                    out[x]=knux?custom:palette[p];
+                if((s->hud&192) && s_front_rgb){s_priority[x]|=4;s_front_rgb[x]=out[x];}
+            }
+            if(!repeat)break;
+        }
+    }
+}
+
 static void draw_scene_sprites(const GVDP *v,int line,uint32_t *out,int width,
                                int origin,const uint32_t *palette)
 {
     if(!s_display)return;
+    if(s_interpolating) {
+        if(!s_fractional_sprites_ready)prepare_fractional_sprites(width,origin);
+        for(unsigned i=s_fractional_row_offset[line];i<s_fractional_row_offset[line+1];++i) {
+            unsigned n=s_fractional_row_sprite[i];
+            const SpriteProjection *pose=&s_fractional_projection[n];
+            draw_scene_sprite_row(v,&s_display->sprites[n],line,out,width,origin,palette,
+                                  pose->x,pose->y,8);
+        }
+        return;
+    }
+    int cell_height=(v->reg[12]&6)==6?16:8;
     for(unsigned n=0;n<s_display->count;++n) {
-        const SceneSprite *s=&s_display->sprites[n];
-        int cw=((s->size>>2)&3)+1,ch=(s->size&3)+1;
-        unsigned anchor=s->hud&3u;
-        int foreground=!!(s->hud&SCENE_FOREGROUND_SCREEN);
-        int world=!foreground && !anchor && (s_display->scene==1 || s_display->scene==3);
-        int repeat=foreground || ((s->hud&SCENE_WATER_REPEAT) && world &&
-            (width>320 || s_frame_campaign_view));
-        int period=foreground?768:384;
-        int cell_height=(v->reg[12]&6)==6?16:8;
-        int sx=s->x,sy=s->y;
-        if(world && s_interpolating)interpolation_sprite(n,&sx,&sy);
-        int y=foreground?sy-(int)(((unsigned)s_camera_y>>1)&63):
-            sy+(world?s_display->camera_y-s_camera_y:0);
-        if(line<y || line>=y+ch*cell_height)continue;
-        int base=sx+(anchor==1?0:anchor==2?(width-320)/2:origin);
-        if(foreground) {
-            unsigned camera=(unsigned)(s_left+(width-320)/2)&1023;
-            base=sx+(width-320)/2-(int)((camera>>1)+(camera>>2));
-        }
-        /* Native camera scroll may advance while a completed host frame is
-         * retained. Reproject its world coordinates, not its old screen
-         * coordinates; otherwise stationary rings jitter with the camera. */
-        if(world)base+=s_display->camera_x-s_camera;
-        int iy=line-y;
-        if(s->attr&0x1000)iy=ch*cell_height-1-iy;
-        for(int i=0;i<cw*8;++i) {
-            int x=base+i;
-            /* Clip only the dormant story actor's added margins. The live
-             * viewport origin includes clamping and each campaign view, so
-             * even a partially entering body preserves its native center. */
-            if((s->art&SCENE_ART_NATIVE_VIEW) && (x<origin || x>=origin+320))continue;
-            if((s->art&SCENE_ART_MARGIN_VIEW) && (width<=320 || (x>=origin && x<origin+320)))continue;
-            if(repeat) {x%=period;if(x<0)x+=period;}
-            else if(x<0 || x>=width || (s_priority[x]&2))continue;
-            /* Stage objects may be queued before their title PLC finishes.
-             * Their native offscreen positions become visible only in added
-             * margins. Respect the displayed opaque card there, including
-             * high-priority Tornado pieces, without changing native pixels,
-             * screen-space card glyphs/HUD, or the revealed stage. */
-            int card_origin=(width-320)/2;
-            if(width>320 && !anchor && !foreground &&
-               (x<card_origin || x>=card_origin+320) && (s_priority[x]&ROW_CARD_COVERED))continue;
-            int ix=(s->attr&0x800)?cw*8-1-i:i;
-            uint16_t cell=(uint16_t)((s->attr&0xE000u)|
-                (((s->attr&2047u)+(unsigned)(ix/8*ch+iy/cell_height))&2047u));
-            uint32_t custom=0;
-            int knux=anchor==1 && s2_video_knuckles_hud_pixel(v,cell,ix,iy,&custom);
-            uint8_t p=knux?(custom!=0):native_scene_pixel(v,s->hud,cell,ix,iy,width);
-            unsigned object_art=s->art&~(SCENE_ART_NATIVE_VIEW|SCENE_ART_MARGIN_VIEW);
-            if(!knux && object_art) {
-                unsigned asset=object_art-1;
-                const NativeObjectArt *binding=native_asset_binding(asset);
-                unsigned base=binding?binding->base:asset==S2_NATIVE_OOZ_BLOCK_VERT?0x332:
-                    asset==S2_NATIVE_OOZ_BLOCK_HORIZ?0x3FF:asset==S2_NATIVE_CNZ_PLUNGER_VERT?0x422:
-                    asset==S2_NATIVE_CNZ_PLUNGER_DIAG?0x402:asset==S2_NATIVE_ROBOTNIK_UPPER?0x500:
-                    asset==S2_NATIVE_ROBOTNIK_LOWER?0x564:asset==S2_NATIVE_DEZ_WINDOW?0x378:0x39D;
-                p=native_asset_pixel(v,asset,base,cell,ix,iy,width);
-            }
-            if (s->size&0x80) {
-                unsigned bytes=0;const uint8_t *patterns=gvdp_sprite_patterns(s->size,&bytes);
-                unsigned at=(cell&2047)*((v->reg[12]&6)==6?64:32)+(iy&(((v->reg[12]&6)==6)?15:7))*4+(ix&7)/2;
-                if (patterns && at<bytes) p=(ix&1)?patterns[at]&15:patterns[at]>>4;
-                p=(uint8_t)((cell>>9&48)|p); /* native palette, including water/fades */
-                if (!(p&15)) p=0;
-            }
-            if(!p)continue;
-            /* This immutable native window is independent of character and
-             * special-stage pattern banks, including their palette maps. */
-            int extra=object_art==1+S2_NATIVE_DEZ_WINDOW?0:
-                gvdp_sprite_palette_line(s->size,cell&2047,(cell>>13)&3);
-            if (extra) {
-                custom=genesis_dac_cram_to_argb(gvdp_ext_color(line,extra,p&15),GENESIS_DAC_NORMAL);
-                knux=1;
-            }
-            /* Native boss hits toggle palette1 ink1. Its capsule is normally
-             * outside that view; wider presentation retains its black ink. */
-            if((s->hud&SCENE_ART_MASK)==SCENE_ART_CAPSULE && p==17 && v->cram[17]==0xEEE) {
-                custom=genesis_dac_cram_to_argb(s2_video_donor_color(0),GENESIS_DAC_NORMAL);
-                knux=1;
-            }
-            for(;x<width;x+=period) {
-                if(!(s_priority[x]&2)) {
-                    s_priority[x]|=2;
-                    if(anchor || (s->attr&0x8000) || !(s_priority[x]&1))
-                        out[x]=knux?custom:palette[p];
-                    if((s->hud&192) && s_front_rgb){s_priority[x]|=4;s_front_rgb[x]=out[x];}
-                }
-                if(!repeat)break;
-            }
-        }
+        const SceneSprite *sprite=&s_display->sprites[n];
+        int base,y;
+        project_sprite(sprite,n,width,origin,&base,&y);
+        if(line>=y && line<y+((sprite->size&3)+1)*cell_height)
+            draw_scene_sprite_row(v,sprite,line,out,width,origin,palette,base,y,cell_height);
     }
 }
 static int attributes_differ(const GVDP *v,uint16_t a,uint16_t b,int x,int y)
@@ -2797,6 +3063,41 @@ static void competition_hud_sprites(const GVDP *v,int line,uint32_t *out,int wid
         slot=v->vram[(at+3)&65535u]&127;if(!slot)break;
     }
 }
+/* Camera terms of the native IM2 horizontal-scroll routines. Their ripple
+ * and animation offsets stay in the VDP line buffer. */
+static int competition_ehz_background_scroll(int camera,int line)
+{
+    /* P2 writes four lead-in rows before its visible half, and its sky
+     * covers those four rows plus the same eleven visible rows as P1. */
+    int row=(line%224)/2,n=-camera;
+    if(row<11 || (row>=51 && row<56))return 0;
+    if(row<51)return -scroll_floor(n,64);
+    if(row<72) {
+        int q=scroll_floor(n,16);
+        return row<64?-q:-(q+scroll_floor(q,2));
+    }
+    int slow=scroll_floor(n,8);
+    int step=(scroll_floor(n,2)-slow)*256/48;
+    return -slow-scroll_floor((int64_t)(row-72)*step*256,65536);
+}
+static int competition_mcz_background_scroll(int camera,int by)
+{
+    const uint8_t *heights=g_rom+0xCF90u; /* REV01 competition bands remain cartridge data. */
+    static const uint8_t scales[]={9,8,7,5,4,3,2,1,5,7,8,9,8,7,5,1,2,3,4,5,6,7,8,9};
+    /* P2's extra four rows and longer first segment cancel at the split. */
+    unsigned band=scroll_segment(((unsigned)by&511u)/2,heights,24);
+    return scroll_floor((int64_t)(camera*16/10)*scales[band],16);
+}
+static int competition_cnz_background_scroll(int camera,int by,unsigned player)
+{
+    /* SwScrl_CNZ_2P selects eight IM2 lines per band. The lower half
+     * starts four lines into the extra four-line first segment and
+     * therefore uses the next gradient value at the same local Y. */
+    int band=(by<0?0:by/16)+(int)player;
+    int slow=scroll_floor(camera,8);
+    if(band<7)return camera+scroll_floor((int64_t)band*(slow-camera),8);
+    return band<9?scroll_floor(camera,16):slow;
+}
 static int competition_scanline(const GVDP *v,int line,const uint32_t *native,int nw,
                                 uint32_t *out,int width,GameVideoNativeRow native_row,void *native_ctx,
                                 const uint32_t *palette)
@@ -2818,6 +3119,29 @@ static int competition_scanline(const GVDP *v,int line,const uint32_t *native,in
         if(s_world_frame[0x8080+(((by>>7)&15)*256)+col])bg_width=(col+1)*128;
     uint16_t card_ink=s_frame_card?s2_runtime_title_card_ink():0;
     int bg_base=-origin-hs_b;
+    if(world && width>nw && s_frame_zone==0 && (p || y<216)) {
+        int displayed_camera=unwrap(-hs_a,camera);
+        bg_base=-hs_b-competition_ehz_background_scroll(displayed_camera,line)
+                     +competition_ehz_background_scroll(left,line);
+    } else if(world && width>nw && s_frame_zone==11 && (p || y<216)) {
+        int displayed_camera=unwrap(-hs_a,camera);
+        bg_base=-hs_b-competition_mcz_background_scroll(displayed_camera,by)
+                     +competition_mcz_background_scroll(left,by);
+    } else if(world && width>nw && s_frame_zone==12) {
+        /* Keep the live line's ripple or animation offset and rebase only
+         * its camera term. A clamped view then holds still at the edge. */
+        int view_scroll=competition_cnz_background_scroll(left,by,p);
+        if(p && by>=144) {
+            /* REV01 inserts an extra segment in the lower half. After
+             * its ripple band the routine advances past the initialized
+             * values. Use the authored 1/8-speed tail for the wide view. */
+            bg_base=view_scroll;
+        } else {
+            int displayed_camera=unwrap(-hs_a,camera);
+            bg_base=-hs_b-competition_cnz_background_scroll(displayed_camera,by,p)
+                         +view_scroll;
+        }
+    }
     int cloud_band=world && s_frame_zone==0 && y>=22 && y<102;
     for(int x=0;x<width;++x) {
         int wx=left+x,wy=plane_y,bx=x+bg_base;
@@ -2854,9 +3178,16 @@ static int competition_scanline(const GVDP *v,int line,const uint32_t *native,in
     } else if(ready)competition_hud_sprites(v,line,out,width,palette);
     return 1;
 }
+static int title_card_live(void)
+{
+    for(unsigned o=0xB080;o<=0xB1C0;o+=64)
+        if(g_ram[o]==0x34)return 1;
+    return 0;
+}
+
 static void render_source_scanline(const GVDP *v, int line, const uint32_t *native, int nw,
                             uint32_t *out, int width,
-                            GameVideoNativeRow native_row, void *native_ctx)
+                            GameVideoNativeRow native_row, void *native_ctx, int split_player)
 {
     item_palette_row(NULL,v,NULL);
     /* Publish one immutable art/scroll snapshot per frame. Palettes stay
@@ -2868,11 +3199,11 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
         shadow[i]=genesis_dac_cram_to_argb(v->cram[i],GENESIS_DAC_SHADOW);
         if(palette[i]!=palette[0])uniform_palette=0;
     }
-    if(line==0 && !s_interpolating) {
+    if(line==0 && !s_interpolating && split_player<=0) {
         memcpy(&s_video_frame,v,sizeof s_video_frame);
         slot_patterns(&s_video_frame,line);
         memcpy(s_world_frame,g_ram,sizeof s_world_frame);
-        int outgoing=outgoing_level();
+        int outgoing=s2_video_outgoing_level();
         s_frame_vs=competition() || (outgoing && ram16(0xFFD8));
         s_vs_ready=g_ram[0xF711]!=0;s_vs_world=s_vs_ready || ram16(0xB0BE)!=0;
         if (s_frame_vs) for (unsigned p=0;p<2;++p) {
@@ -2896,8 +3227,7 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
         if (width>nw && ((g_ram[0xF600]&127)==12 || (g_ram[0xF600]&127)==8) && !ram16(0xFFD8) &&
             (v->vram[0xBB40]==0x33 || v->vram[0xBB40]==0x44) &&
             v->vram[0xBB7F]==v->vram[0xBB40])
-            for (unsigned o=0xB080;o<=0xB1C0;o+=64)
-                if (g_ram[o]==0x34) s_frame_card=1;
+            s_frame_card=title_card_live();
         s_frame_fg_x=ram16(0xEE60);s_frame_fg_y=ram16(0xEE64);s_frame_bg_y=ram16(0xEE6C);
         capture_background_scroll(s_render);
         /* Game_Mode changes before departure fades. The displayed name table
@@ -2927,6 +3257,13 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
             s_frame_view_x=s_display->views[p][0];s_frame_view_y=s_display->views[p][1];
         }
 #endif
+    }
+    if(split_player>=0) {
+        s_frame_campaign_view=split_player>0 && s_display && s_display->scene==1;
+        if(s_frame_campaign_view) {
+            s_frame_view_x=s_display->views[split_player][0];
+            s_frame_view_y=s_display->views[split_player][1];
+        }
     }
     int slot_views=slot_theme(0) || (presented_competition() && slot_theme(1));
     if(slot_views && s_frame_vs && line==224 && !s_interpolating) {
@@ -2983,12 +3320,22 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
         camera=s_frame_view_x;camera_y=s_frame_view_y;
     }
     if(line==0) {
-        if(level && !s_interpolating)s_stage_width=stage_width();
-        s_camera=camera;s_camera_y=camera_y;++s_frames;
+        if(level && !s_interpolating && split_player<=0)s_stage_width=stage_width();
+        s_camera=camera;s_camera_y=camera_y;
+        if(line==0 && split_player<=0)++s_frames;
         if(level && s_interpolating) {
             s_left=scene_view_left(camera,width,s_stage_width,
                 (s_frame_zone<<8)|s_frame_act,s_frame_resize);
         } else s_left=level?view_left(camera,width):camera-(width-nw)/2;
+        if(split_player>=0) {
+            s_split_origin[split_player].camera=s_camera;
+            s_split_origin[split_player].left=s_left;
+            s_split_origin[split_player].top=s_camera_y;
+        }
+    } else if(split_player>=0) {
+        s_camera=s_split_origin[split_player].camera;
+        s_left=s_split_origin[split_player].left;
+        s_camera_y=s_split_origin[split_player].top;
     }
     int origin=level?s_camera-s_left:(width-nw)/2;
     s_native_x=origin;
@@ -2997,7 +3344,10 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
     int bg_world=level && !special;
     int ending_sky=width>nw && !level && base_b==0xE000 && s_frame_ending_sky;
     int by=(bg_world || ending_sky)?unwrap(v->vsram[1],s_frame_bg_y)+line:line+(v->vsram[1]&1023);
-    if (bg_world && s_frame_campaign_view) by+=(camera_y-native_camera_y)/4;
+    /* Emerald Hill's native background starts at a fixed vertical origin.
+     * A secondary view must keep that origin as the lead camera climbs. */
+    if (bg_world && s_frame_campaign_view && (split_player<0 || s_frame_zone!=0))
+        by+=(camera_y-native_camera_y)/4;
     /* Normal SwScrl_HTZ never streams its background: DrawInitialBG owns
      * the authored512x256 PlaneB domain at source(0,0). Distant quake cells
      * share the layout but are not part of that repeating normal scene.
@@ -3008,8 +3358,17 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
     if(bg_world || ending_sky) {
         if(normal_htz)bg_width=512;
         else {
-            int row=((by>>7)&15)*256;
-            for(int col=0;col<128;++col)if(s_world_frame[0x8080+row+col])bg_width=(col+1)*128;
+            unsigned chunk_row=(by>>7)&15;
+            if(s_interpolating && s_fractional_background_width[chunk_row]>=0)
+                bg_width=s_fractional_background_width[chunk_row];
+            else {
+                const uint8_t *layout=s_world_frame+0x8080+chunk_row*256;
+                for(int col=127;col>=0;--col)if(layout[col]) {
+                    bg_width=(col+1)*128;
+                    break;
+                }
+                if(s_interpolating)s_fractional_background_width[chunk_row]=bg_width;
+            }
         }
     }
     uint16_t card_ink=s_frame_card?s2_runtime_title_card_ink():0;
@@ -3018,10 +3377,17 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
      * only its camera-dependent term to this viewport's foreground origin.
      * A clamped wide camera then keeps its own parallax instead of inheriting
      * the moving native viewport's foreground-speed translation. */
-    if(bg_world && width>nw) {
+    int rebase_background=bg_world && (width>nw || (split_player>0 && s_frame_campaign_view));
+    if(rebase_background) {
         bg_base=background_view_base(s_render,native_camera,s_left,line,by,hs_b);
-        if(s_interpolating)bg_base=interpolation_background_base(line,by);
-    }
+        if(s_interpolating) {
+            /* HTZ's static upper scroll and mountain DMA both round the
+             * camera. Apply that rounding after interpolation. */
+            bg_base=normal_htz && line<128?-scroll_floor(-s_left,8):interpolation_background_base(line,by);
+        }
+    } else if(s_interpolating && bg_world && (s_frame_zone==10 || s_frame_zone==13))
+        bg_base=interpolation_background_base(line,by);
+    const uint8_t *mountains=normal_htz && rebase_background?htz_mountain_table(s_left):NULL;
     int background_x=bg_base;
     if(bg_width>0) {
         background_x%=bg_width;
@@ -3065,7 +3431,13 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
                     width>nw && (nx<0 || nx>=nw),s_frame_zone);
             uint16_t attr=bg_world?(background_attr(s_world_frame,source,by,bg_base+x,
                 width>nw && (nx<0 || nx>=nw),s_frame_zone,s_frame_resize)^(uint16_t)flip):plane_attr(v,base_b,bx,by);
-            gtile_row_begin(&bg,v->vram,attr,bg_world?background_x:bx,by);
+            unsigned tile=attr&2047u;
+            if(mountains && tile>=0x500 && tile<0x518) {
+                unsigned group=((tile-0x500)/4)*2;
+                unsigned source_tile=(((unsigned)mountains[group]<<8)|mountains[group+1])/32+(tile&3u);
+                gtile_row_begin(&bg,s_world_frame,(uint16_t)((attr&0xF800)|source_tile),background_x,by);
+                bg.attr=attr;
+            } else gtile_row_begin(&bg,v->vram,attr,bg_world?background_x:bx,by);
             bg_slot=slot_skin && slot_material(v,attr);
         }
         uint16_t a=fg.attr,b=bg.attr;
@@ -3137,7 +3509,7 @@ static void render_source_scanline(const GVDP *v, int line, const uint32_t *nati
          * determines shadow; native operator sprites remain in the center. */
         if(special && (v->reg[12]&8) && !s_priority[x])
             out[x]=shadow[p?p:v->reg[7]&63];
-        if(nx>=0 && nx<nw && !(x&7) && !missing_scroll && !s_frame_campaign_view) {
+        if(!s_interpolating && nx>=0 && nx<nw && !(x&7) && !missing_scroll && !s_frame_campaign_view) {
             if(level && !native_terrain_streamed(wy,s_frame_fg_y)) {
                 ++s_terrain_unstreamed;
             } else if(level) {
@@ -3192,7 +3564,7 @@ static void render_scanline(const GVDP *v, int line, const uint32_t *native, int
      * Native aspect keeps its untouched 256-pixel image for the runner. */
     int source_width=nw==256 && (g_ram[0xF600]&127)==16 && width>=320 ?
         (int)((int64_t)width*4/5):width;
-    render_source_scanline(v,line,native,nw,out,source_width,native_row,native_ctx);
+    render_source_scanline(v,line,native,nw,out,source_width,native_row,native_ctx,-1);
     if(source_width!=width) {
         for(int x=width-1;x>=0;--x)out[x]=out[(int)((int64_t)x*source_width/width)];
         s_width=width;s_native_x=(width-320)/2;
@@ -3209,6 +3581,46 @@ static void scanline_lazy(const GVDP *v, int line, int nw, uint32_t *out, int wi
                           GameVideoNativeRow native_row, void *native_ctx)
 {
     render_scanline(v,line,NULL,nw,out,width,native_row,native_ctx);
+}
+
+static void split_canvas_size(int *width,int *height)
+{
+    s_split_count=0;
+    if(g_ram[0xF600]!=12 || !g_ram[0xF711] || !gameplay()) return;
+    unsigned mask=s2_runtime_local_view_players();
+    for(unsigned p=0;p<S2_MAX_PLAYERS;++p)
+        if(mask&(1u<<p)) s_split_players[s_split_count++]=p;
+    if(s_split_count<2) return;
+    *width=(s_split_count>4?3:2)*SPLIT_VIEW_WIDTH;
+    *height=(s_split_count>2?2:1)*SPLIT_VIEW_HEIGHT;
+}
+
+static void split_canvas_scanline(const GVDP *v,int line,int nw,uint32_t *pixels,
+                                  int stride,int width,int height,
+                                  GameVideoNativeRow native_row,void *native_ctx)
+{
+    if(line>=SPLIT_VIEW_HEIGHT) return;
+    int columns=width/SPLIT_VIEW_WIDTH,rows=height/SPLIT_VIEW_HEIGHT;
+    for(int y=0;y<rows;++y) {
+        uint32_t *out=pixels+(size_t)(line+y*SPLIT_VIEW_HEIGHT)*stride;
+        for(int x=0;x<columns;++x,out+=SPLIT_VIEW_WIDTH) {
+            unsigned seat=(unsigned)(y*columns+x);
+            if(seat<s_split_count && (seat==0 || (s_display && s_display->scene==1)) &&
+               nw==SPLIT_VIEW_WIDTH && !(v->reg[12]&6)) {
+                unsigned p=s_split_players[seat];
+                render_source_scanline(v,line,NULL,nw,out,SPLIT_VIEW_WIDTH,native_row,native_ctx,(int)p);
+                if(p) s2_runtime_overlay_view(v,line,out,SPLIT_VIEW_WIDTH);
+                else s2_runtime_overlay(v,line,out,SPLIT_VIEW_WIDTH);
+            } else {
+                for(int i=0;i<SPLIT_VIEW_WIDTH;++i) out[i]=0xFF000000u;
+                if(seat==0 && nw<=SPLIT_VIEW_WIDTH)
+                    memcpy(out+(SPLIT_VIEW_WIDTH-nw)/2,native_row(native_ctx),(size_t)nw*sizeof *out);
+            }
+            if(y+1<rows && line==SPLIT_VIEW_HEIGHT-1)
+                for(int i=0;i<SPLIT_VIEW_WIDTH;++i) out[i]=0xFF000000u;
+            if(x+1<columns) out[SPLIT_VIEW_WIDTH-1]=0xFF000000u;
+        }
+    }
 }
 
 /* These snapshots are deliberately absent from video_state(). Native aspect
@@ -3297,13 +3709,16 @@ static void presentation_capture(const GVDP *v,int line,const uint32_t *image,
         /* Native interlace, online campaigns and transition screens
          * retain ordinary completed pictures until an adapter is qualified. */
         if(width<native_w || native_w!=320 || g_ram[0xF600]!=12 ||
-           !g_ram[0xF711] || ram16(0xF63A) || competition() ||
+           !g_ram[0xF711] || title_card_live() || ram16(0xF63A) || competition() ||
            (v->reg[12]&14) || !(v->reg[1]&64) ||
            s2_runtime_campaign_online())return;
         const SceneFrame *scene=enabled()?s_display:native_select_scene(v);
         const uint32_t *keys=enabled()?s_display_keys:s_native_display_keys;
         if(!scene || scene->scene!=1 || (enabled() && s_display_key_serial!=scene->serial))return;
-        for(unsigned i=0;i<scene->count;++i)if(scene->sprites[i].size&0x80)return;
+        /* Gameplay item and native-effect banks are immutable pattern sources.
+         * The fractional sprite renderer already honors both banks and the
+         * native-timed palette selector. A marked world item must not cancel
+         * the entire presentation just because its animation exposes a tile. */
         size_t need=(size_t)width*224;
         if(need>f->capacity) {
             uint32_t *next=(uint32_t*)realloc(f->image,need*sizeof *next);
@@ -3355,10 +3770,10 @@ static int captured_background_base(const PresentationFrame *f,int line,int worl
     if(r->frame_campaign_view)
         by+=(r->frame_view_y-unwrap(f->vscroll[line][0],r->frame_fg_y))/4;
     int extra=0;
-    if(r->frame_zone==15) {
-        /* ARZ's parallax bands are attached to the background world, not
-         * to screen rows. Sample the same band in both completed frames;
-         * blending neighboring bands invents a one-row horizontal seam. */
+    if(r->frame_zone==15 || r->frame_zone==13 || r->frame_zone==10) {
+        /* These parallax bands follow the background world, not screen rows.
+         * At the CPZ ripple edge, neighboring rows can sample different
+         * cameras. Blend the same world row from both completed frames. */
         int sample=line+world_y-by;
         row=sample<0?0:sample>223?223:sample;
         int sampled_by=unwrap(f->vscroll[row][1],r->frame_bg_y)+row;
@@ -3371,7 +3786,8 @@ static int captured_background_base(const PresentationFrame *f,int line,int worl
     }
     int camera=unwrap(-(int16_t)f->hscroll[row][0],r->frame_fg_x);
     if(r->frame_zone==7 && !r->frame_htz_shake)by=(int)((unsigned)by&255u);
-    return background_view_base(r,camera,r->left,line,by,(int16_t)f->hscroll[row][1]+extra);
+    int left=f->width==320 && !r->frame_campaign_view?camera:r->left;
+    return background_view_base(r,camera,left,line,by,(int16_t)f->hscroll[row][1]+extra);
 }
 static int interpolation_background_base(int line,int world_y)
 {
@@ -3399,49 +3815,80 @@ static void interpolation_sprite(unsigned index,int *x,int *y)
     *x=lerp_position(a->sprites[previous].x+a->camera_x,b->sprites[index].x+b->camera_x)-b->camera_x;
     *y=lerp_position(a->sprites[previous].y+a->camera_y,b->sprites[index].y+b->camera_y)-b->camera_y;
 }
+static int match_presentation_actors(const S2RuntimePresentation *a,const S2RuntimePresentation *b,
+                                     unsigned *actors)
+{
+    if(a->active!=b->active || a->vs || b->vs || a->green_card || b->green_card)return 0;
+    *actors=0;
+    for(unsigned i=0;i<S2_MAX_PLAYERS+1;++i) {
+        const S2RuntimeSprite *p=&a->sprites[i],*q=&b->sprites[i];
+        if(!p->visible || !q->visible)continue;
+        int dy=((p->y-q->y+1024)&2047)-1024;
+        if(abs(p->x-q->x)>48 || abs(dy)>48) {
+            if(!i)return 0;
+            continue;
+        }
+        /* Art, palette and visibility belong to the completed pose.
+         * The fractional picture interpolates only continuous positions. */
+        *actors|=1u<<i;
+    }
+    return 1;
+}
 static int interpolate(double phase,uint32_t *image,int stride,int height)
 {
     const PresentationFrame *b=&s_present[s_present_front],*a=&s_present[s_present_front^1];
+    unsigned party_actors;
     if(!s_interpolation_enabled || !image || height!=224 || !(phase>=0 && phase<=1) ||
        !a->valid || !b->valid || a->lines!=224 || b->lines!=224 ||
        a->width!=b->width || stride<b->width || a->zone!=b->zone ||
        (uint16_t)(b->tick-a->tick)>2 ||
        abs(a->render.frame_fg_x-b->render.frame_fg_x)>128 ||
        abs(a->render.frame_fg_y-b->render.frame_fg_y)>128 ||
-       !s2_runtime_presentation_matches(&a->party,&b->party))return 0;
+       !match_presentation_actors(&a->party,&b->party,&party_actors))return 0;
+    if(a->scene.actors.object[0]!=b->scene.actors.object[0])return 0;
+    if(a->scene.actors.object[0]) {
+        int dx=a->scene.actors.x[0]-b->scene.actors.x[0];
+        int dy=((a->scene.actors.y[0]-b->scene.actors.y[0]+1024)&2047)-1024;
+        if(abs(dx)>48 || abs(dy)>48)return 0;
+    }
     /* Mapping pieces keep their object/piece identity when neighboring objects
      * enter, retire or change animation. Unmatched pieces use their completed
      * position while stable pieces and the camera continue to interpolate. */
     enum { MATCH_SLOTS=SCENE_SPRITES*2 };
     static uint32_t match_keys[MATCH_SLOTS];
     static int match_indices[MATCH_SLOTS];
-    memset(match_indices,0xFF,sizeof match_indices);
+    unsigned slots=2,shift=31;
+    while(slots<a->scene.count*2) {slots<<=1;--shift;}
+    memset(match_indices,0xFF,slots*sizeof *match_indices);
     for(unsigned i=0;i<a->scene.count;++i) {
         uint32_t key=a->keys[i];
-        unsigned slot=(key*2654435761u)>>(32-16);
+        unsigned slot=(key*2654435761u)>>shift;
         while(match_indices[slot]!=-1 && match_keys[slot]!=key)
-            slot=(slot+1)&(MATCH_SLOTS-1);
+            slot=(slot+1)&(slots-1);
         if(match_indices[slot]==-1) {
             match_keys[slot]=key;match_indices[slot]=(int)i;
         } else match_indices[slot]=-2; /* Ambiguous sources retain their picture. */
     }
     for(unsigned i=0;i<b->scene.count;++i) {
         uint32_t key=b->keys[i];
-        unsigned slot=(key*2654435761u)>>(32-16);
+        unsigned slot=(key*2654435761u)>>shift;
         while(match_indices[slot]!=-1 && match_keys[slot]!=key)
-            slot=(slot+1)&(MATCH_SLOTS-1);
+            slot=(slot+1)&(slots-1);
         int previous=match_indices[slot];
         const SceneSprite *q=&b->scene.sprites[i];
         if(q->actor && q->actor<=S2_MAX_PLAYERS) {
             unsigned role=q->actor-1;
             int dy=((a->scene.actors.y[role]-b->scene.actors.y[role]+1024)&2047)-1024;
             if(a->scene.actors.object[role]!=b->scene.actors.object[role] ||
-               abs(a->scene.actors.x[role]-b->scene.actors.x[role])>48 || abs(dy)>48)return 0;
+               abs(a->scene.actors.x[role]-b->scene.actors.x[role])>48 || abs(dy)>48) {
+                if(!role)return 0;
+                s_lerp_sprite[i]=-1;continue;
+            }
             /* Keep the new native pose, interpolate its shared actor root.
              * Animation may add/remove/rearrange mapping pieces freely. */
             s_lerp_sprite[i]=-2;continue;
         }
-        int player=(key>>16)==0xB000 || (key>>16)==0xB040;
+        int player=(key>>16)==0xB000;
         if(previous<0) {
             if(player)return 0;
             s_lerp_sprite[i]=-1;continue;
@@ -3471,6 +3918,8 @@ static int interpolate(double phase,uint32_t *image,int stride,int height)
     S2RenderContext *saved_render=s_render;
     const SceneFrame *saved_display=s_display;
     s_render=&fractional;s_display=&b->scene;s_interpolating=1;
+    s_fractional_sprites_ready=0;
+    for(unsigned row=0;row<16;++row)s_fractional_background_width[row]=-1;
     unsigned base=(fractional.video_frame.reg[13]&63u)<<10;
     int mode=fractional.video_frame.reg[11]&3;
     for(int y=0;y<224;++y) {
@@ -3486,7 +3935,7 @@ static int interpolate(double phase,uint32_t *image,int stride,int height)
         }
         render_scanline(&fractional.video_frame,y,b->image+(size_t)y*b->width,320,
                         image+(size_t)y*stride,b->width,NULL,NULL);
-        s2_runtime_presentation_row(&a->party,&b->party,phase,&fractional.video_frame,
+        s2_runtime_presentation_row(&a->party,&b->party,party_actors,phase,&fractional.video_frame,
                                     y,image+(size_t)y*stride,b->width);
     }
     s_interpolating=0;s_display=saved_display;s_render=saved_render;
@@ -3535,7 +3984,7 @@ void s2_video_actor_origin(const GVDP *v, int line, int width, int *left, int *t
         unsigned p=line>=224;*left=s_vs_camera[p][3];*top=s_vs_camera[p][1]-(p?224:0);return;
     }
     if (s2_video_intro_world_visible()) { *left=s_left;*top=s_camera_y;return; }
-    if (s_frame_campaign_view && s2_runtime_campaign_online()) {
+    if (s_frame_campaign_view) {
         *left=s_left;*top=s_camera_y;return;
     }
     int mode=v->reg[11]&3, row=mode==0?0:mode==2?line&~7:line;
@@ -3807,5 +4256,6 @@ const GameVideo sonic2_video = {
     .configure=configure,.enabled=enabled,.width=width,.scanline=scanline,
     .overlay_scanline=s2_options_overlay,.scanline_lazy=scanline_lazy,
     .presentation_configure=presentation_configure,.presentation_capture=presentation_capture,
-    .interpolate=interpolate,.presentation_reset=interpolation_reset
+    .interpolate=interpolate,.presentation_reset=interpolation_reset,
+    .canvas_size=split_canvas_size,.canvas_scanline=split_canvas_scanline
 };

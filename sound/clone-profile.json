@@ -1,0 +1,98 @@
+{
+  "abi": "legacy",
+  "lock": "sources.lock.json",
+  "wrapper": "driver_rom.asm",
+  "load_address": 1048576,
+  "ram_address": 4294963712,
+  "ram_capacity": 1024,
+  "magic": "S2CR",
+  "asset_tables": [
+    {
+      "file": "sound/Music.asm",
+      "label": "MusicIndex",
+      "prefix": "ptr_mus",
+      "first": 129,
+      "count": 31,
+      "end": "ptr_musend"
+    },
+    {
+      "file": "sound/SFX.asm",
+      "label": "SoundIndex",
+      "prefix": "ptr_snd",
+      "first": 160,
+      "count": 81,
+      "end": "ptr_sndend"
+    },
+    {
+      "file": "sound/Special SFX.asm",
+      "label": "SpecSoundIndex",
+      "prefix": "ptr_snd",
+      "first": 0,
+      "count": 0,
+      "end": "ptr_specend"
+    },
+    {
+      "file": "sound/PSG Volume Envelopes.asm",
+      "label": "PSG_Index",
+      "labels": [
+        "ptr_s1psg01",
+        "ptr_s1psg02",
+        "ptr_s1psg03",
+        "ptr_s1psg04",
+        "ptr_s1psg05",
+        "ptr_s1psg06",
+        "ptr_s1psg07",
+        "ptr_s1psg08",
+        "ptr_s1psg09",
+        "ptr_s2psg0A",
+        "ptr_s2psg0B",
+        "ptr_s2psg0C",
+        "ptr_s2psg0D"
+      ]
+    }
+  ],
+  "source_edits": [
+    {
+      "file": "sound/Settings.asm",
+      "assignments": {
+        "SMPS_GloopSFXBehaviour": 1,
+        "SMPS_PushSFXBehaviour": 0,
+        "SMPS_EnableSpecSFX": 0,
+        "SMPS_EnableSpinDashSFX": 1,
+        "SMPS_S1DACSamples": 0,
+        "SMPS_S2DACSamples": 1,
+        "SMPS_S1PSGEnvelopes": 0,
+        "SMPS_S2PSGEnvelopes": 1,
+        "SndID_SpindashRev": 96
+      },
+      "append": "\nSndID_Gloop = $5A\n"
+    },
+    {
+      "file": "sound/engine/Sonic 2 Clone Driver v2.asm",
+      "replacements": [
+        {
+          "old": "\tbchg\t#v_gloop_toggle,SMPS_RAM.bitfield1(a6)\t; Z80 cpl\n\tbne.s\tSound_PlaySFX.play_sfx",
+          "new": "\tbchg\t#v_gloop_toggle,SMPS_RAM.bitfield1(a6)\t; Z80 cpl\n\tbeq.s\tSound_PlaySFX.play_sfx"
+        }
+      ]
+    }
+  ],
+  "software_tables": {
+    "sound/Sound IDs.asm": "bgm__First = 1\nbgm__End = $1F\nbgm_ExtraLife = $18\nsfx__First = $20\nsfx__End = $70\nsfx_Ring = $35\nsfx_RingLeft = $4E\nspec__First = $71\nspec__End = $70\nflg__First = $F9\nflg__End = $FF\nbgm_Fade = $FB\nsfx_Stop = $FA\n"
+  },
+  "runtime_tables": [
+    {
+      "label": "FMFrequencies",
+      "segments": [{"rom_offset": 1332, "words": 96, "byte_order": "little"}]
+    },
+    {
+      "label": "PSGFrequencies",
+      "segments": [
+        {"rom_offset": 857, "words": 12, "byte_order": "little", "multiplier": 2, "clamp": 1023, "adjustments": {"9": 1}},
+        {"rom_offset": 857, "words": 69, "byte_order": "little"},
+        {"rom_offset": 971, "words": 1, "byte_order": "little", "divisor": 2},
+        {"zero_bytes": 4}
+      ]
+    }
+  ]
+}

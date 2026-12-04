@@ -2,6 +2,9 @@
 #include "sonic2_custom_music.h"
 #include "sonic2_cd_themes.h"
 #include "sonic3_sound_assets.h"
+#include "sonic3_sound_legacy.h"
+#include "smps_ids.h"
+#include "sonic2_sound_profile.h"
 #include "sha256.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,8 +20,19 @@ int s2_music_prepare(uint8_t *rom,size_t size,uint32_t music,uint32_t sfx,uint32
  if(!rom||size<0x400000||sizeof s2_music_clone_program>CAPACITY)return 0;
  uint8_t *bank=rom+BASE;
  memset(bank,0,CAPACITY);memcpy(bank,s2_music_clone_program,sizeof s2_music_clone_program);
- const S3SoundLayout l={sizeof s2_music_clone_program,S2_MUSIC_CLONE_MUSIC_INDEX,S2_MUSIC_CLONE_SOUND_INDEX,S2_MUSIC_CLONE_PSG_INDEX,S2_MUSIC_CLONE_MODENV_INDEX};
- const S3SoundPCMLayout pcm={S2_MUSIC_CLONE_SAMPLE_TABLE,S2_MUSIC_CLONE_DAC_MAP_S3,S2_MUSIC_CLONE_DAC_MAP_SK,S2_MUSIC_CLONE_SEGA_ID,S2_MUSIC_CLONE_SAMPLE_COUNT};
+ S3LegacySource frequencies;
+ if(!s3_legacy_music_source(rom,0x100000,S3_DONOR_S2,0,&frequencies) || frequencies.zsize<0x54E){
+  if(error&&error_size)snprintf(error,error_size,"Unable to decode ROM sound frequency tables.");return 0;
+ }
+ /* The expanded driver uses one C-to-B octave. Derive its final B period
+  * from the cartridge's preceding B period, retaining the port's rounding. */
+ unsigned period=2u*(frequencies.z80[0x534]|((unsigned)frequencies.z80[0x535]<<8))+4u;
+ frequencies.z80[0x54C]=(uint8_t)period;frequencies.z80[0x54D]=(uint8_t)(period>>8);
+ if(!s2_music_clone_program_bind_runtime(bank,sizeof s2_music_clone_program,frequencies.z80,frequencies.zsize)){
+  if(error&&error_size)snprintf(error,error_size,"Unable to prepare ROM sound frequency tables.");return 0;
+ }
+ const S3SoundLayout l={sizeof s2_music_clone_program,S2_MUSIC_CLONE_MUSIC_INDEX,S2_MUSIC_CLONE_SOUND_INDEX,S2_MUSIC_CLONE_PSG_INDEX,S2_MUSIC_CLONE_MODENV_INDEX,&s2_sound_profile};
+ const S3SoundPCMLayout pcm={S2_MUSIC_CLONE_SAMPLE_TABLE,S2_MUSIC_CLONE_DAC_MAP_S3,S2_MUSIC_CLONE_DAC_MAP_SK,S2_MUSIC_CLONE_SEGA_ID,S2_MUSIC_CLONE_SAMPLE_COUNT,&s2_sound_profile};
  memcpy(rom+l.music_index,rom+music,31*4);
  memcpy(rom+l.sound_index,rom+sfx,81*4);
  memcpy(rom+l.psg_index,rom+psg,13*4);

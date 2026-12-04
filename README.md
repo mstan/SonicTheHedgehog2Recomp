@@ -126,6 +126,15 @@ slots allow repeat characters. Up to six human players are supported locally
 and in online rooms. Unoccupied local slots use AI companions. 2P VS
 Mode remains two competitors.
 
+For local split-screen, enable **Local Split-Screen** in the launcher's **Mods**
+page and assign each player's input device in **Controls**. Select the characters
+in the title's **OPTIONS** menu, then start **1 PLAYER**. Each occupied local slot
+gets its own camera. Two players sit side by side, three or four use a 2×2 grid,
+and five or six use a 3×2 grid. CPU companions share the party without taking
+a screen. The campaign still shares rings, checkpoints and stage progression.
+Menus and Special Stages use one view. Native **2 PLAYER** Competition keeps its
+original format.
+
 ## Mighty the Armadillo (experimental spike)
 
 Mighty is the sixth character option. In **Mods**, select your raw **Sonic
@@ -218,7 +227,7 @@ First-pass limitations:
   deliberately changes when off-screen enemies and objects begin updating.
 
 Renderer details and input-only validation commands are in
-[CUSTOM-VIDEO.md](segagenesisrecomp/sonicthehedgehog2/CUSTOM-VIDEO.md).
+[CUSTOM-VIDEO.md](game/CUSTOM-VIDEO.md).
 
 ## Netplay development
 
@@ -307,11 +316,11 @@ game tests. Only reusable framework code comes from the pinned
 
 ```
 SonicTheHedgehog2Recomp/                ← this repo
-├── CMakeLists.txt                      ← Sonic 2 build wiring
+├── CMakeLists.txt                      ← one call to the shared title function
+├── title.json                          ← Sonic 2 sources, features and resources
 ├── game/                               ← Sonic 2 source + game.toml + annotations
 │   └── s2disasm/                        ← pinned source disassembly submodule
 ├── tests/, tools/, docs/                ← game-owned validation and documentation
-├── scripts/link-engine.{sh,bat}        ← optional shared-engine setup (local dev)
 └── segagenesisrecomp/                  ← submodule (shared engine)
     ├── runner/                         ← shared runtime and opt-in interfaces
     └── recompiler/                     ← shared compiler, no Sonic 2 implementation
@@ -321,9 +330,8 @@ Generated C is ignored build output under `build/generated/sonic2/`, not a
 source-tree input.
 
 CMake resolves the engine through the committed `segagenesisrecomp` submodule.
-For local dev across Sonic 1/2/3, an optional gitignored `engine-local` symlink
-(→ a single shared `../segagenesisrecomp` checkout) takes precedence — see
-**Build** below.
+The shared build command accepts an explicit `--engine` development checkout;
+releases use the committed engine and UI pins.
 
 ## Build
 
@@ -341,46 +349,44 @@ cd SonicTheHedgehog2Recomp
 
 ROMs and generated C are not bundled; the runtime uses the clean-room backend.
 
-Builds natively on Windows (MSVC), macOS (Apple Silicon & Intel), and Linux.
-SDL2 is bundled on Windows; `brew install sdl2` on macOS; `libsdl2-dev` on Linux.
+Install CMake 3.24+, Python 3.11+, Git, Ninja, and a C/C++ toolchain. Windows
+uses MinGW GCC/G++ and SDL2 from the same installation. Linux uses Clang or GCC,
+SDL2 and OpenGL development packages; macOS uses Apple Clang and SDL2.
 
-Before configuring, copy your ROM to
-`game/sonic2.bin`. Generated C is not checked
-in; CMake builds the current recompiler and regenerates it from that ROM and
-the current discovery/configuration inputs before compiling the runner.
+From the title checkout, pass the original supported Sonic 2 ROM directly:
 
-**Windows (MSVC):**
-
-```cmd
-cmake -B build -S . -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
-:: post-build copies SDL2.dll + annotations CSV next to the .exe
-build\Release\SonicTheHedgehog2Recomp.exe build\Release\sonic2.bin
+```sh
+python segagenesisrecomp/tools/build_title.py --title . --rom "/path/to/original/sonic2.bin" --build-dir ../build/sonic2
 ```
 
-**macOS / Linux (Ninja + Clang/GCC):**
+The target and ROM prefix come from `title.json`. Generated code stays in the
+build directory; the ROM remains unchanged. Open
+`../build/sonic2/bin/SonicTheHedgehog2Recomp` (`.exe` on Windows), select your
+ROM, and use **PLAY**. Repeat the same command for incremental builds.
+The quick profile, native execution and counted interpreter fallbacks are the defaults.
 
-```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-ninja -C build SonicTheHedgehog2Recomp
-./build/SonicTheHedgehog2Recomp "path/to/Sonic the Hedgehog 2.bin"
+### Optimized release packages
+
+Build from clean default-branch source with its committed dependencies. Use the
+engine's release profile; `CMAKE_BUILD_TYPE=Release` alone is insufficient.
+
+```sh
+python segagenesisrecomp/tools/build_title.py --title . --rom "/path/to/original/sonic2.bin" --build-dir ../build/sonic2-release --profile release
+python segagenesisrecomp/tools/package_title.py --title title.json --build-dir ../build/sonic2-release --platform windows --output ../packages/SonicTheHedgehog2Recomp-windows-x64.zip
 ```
 
-**Release packages (prod flags, netplay on, ROM never packaged).** The version
-comes from git (`git tag v0.8.2` first; off a tag it reads `0.8.2-3-g<sha>`):
+Run Linux packaging on a Linux build host with `--platform linux --format appimage`
+and an `.AppImage` output name. Packaging refuses quick and LLE trees and never
+includes the ROM. It builds the declared native sound importer from source;
+players do not need Python. Build hosts install the engine's
+[release requirements](https://github.com/mstan/segagenesisrecomp/blob/master/tools/release/requirements.txt); `--tools-python /path/to/build-python` selects
+an interpreter containing those dependencies.
 
-```bash
-powershell -File tools\make_release.ps1   # release\SonicTheHedgehog2Recomp-windows-x64-v0.8.2.zip
-bash tools/build-linux.sh                 # release-linux/SonicTheHedgehog2Recomp-linux-0.8.2-x86_64.AppImage
-```
-
-On Linux, drop `sonic2.bin` beside the `.AppImage` and run it; settings,
-campaign saves and quickstates are kept next to the `.AppImage`.
-
-> **Local dev across games:** to share ONE engine checkout instead of a per-repo
-> submodule copy, clone `segagenesisrecomp` at the workspace root and run
-> `scripts/link-engine.sh` (macOS/Linux) or `scripts\link-engine.bat` (Windows).
-> CMake then prefers the gitignored `engine-local` symlink over the submodule.
+Custom VGM playback uses a replaceable Game_Music_Emu library. Release source
+must pin the owned fork revision that routes PCM/DAC writes through Nuked
+YM2612 channel 6, including its enable, stereo and mute controls. A local source
+override is for development qualification. See the shared
+[build and packaging guide](https://github.com/mstan/segagenesisrecomp/blob/master/docs/BUILDING.md).
 
 ## Audio & video enhancements (opt-in)
 
@@ -404,23 +410,19 @@ Full design, verifier algorithm, and rationale: `segagenesisrecomp/docs/SHADOW_E
 
 ## Regenerate
 
-```cmd
-regen.bat
+The shared build command regenerates code when its ROM, source configuration or
+recompiler changes. For generation alone in an already configured tree:
+
+```sh
+cmake --build ../build/sonic2 --target genesisrecomp_generate_sonic2 --parallel 3
 ```
 
-Or use the configured build's generation target (also run automatically by a
-normal build):
-
-```cmd
-cmake --build build --config Release --target genesisrecomp_generate_sonic2
-```
-
-The `--reverse-debug` flag enables `rdb_on_block` / `rdb_on_insn`
-hooks in the generated C, which power the `crash_report` execution
-trail (extremely useful for diagnosing freezes — points to the
-exact recompiled function and block when the watchdog fires).
+The engine's quick profile includes diagnostics. Release-profile builds remove
+the developer instrumentation.
 
 ## Recent regen stats
+
+This is an earlier generation record; current counts depend on the source and ROM.
 
 ```
 [GenesisRecomp] Game config: 384 jump tables, 5023 extra funcs
@@ -429,8 +431,8 @@ exact recompiled function and block when the watchdog fires).
 [Codegen] Final function count after boundary splitting: 4425
 ```
 
-22 unresolved PC-indexed dispatches remain — likely register-indirect
-or rare table shapes the static extractor doesn't recognize.
+That run left 22 unresolved PC-indexed dispatches, recording the extractor's
+coverage at that revision.
 
 ## Contributors
 

@@ -10,6 +10,7 @@
 #include "sonic2_cd_themes.h"
 #include "audio/ym2612.h"
 #include "audio/sn76489.h"
+#include "audio/mixer.h"
 #endif
 #include "genesis_runtime.h"
 #include "video/genesis_vdp.h"
@@ -44,11 +45,11 @@ static void player_mask(void)
   if(s_player_stopped)fm=psg=0;
   else if(s_player_solo){fm=s_player_solo<=7?1u<<(s_player_solo-1):0;psg=s_player_solo>=8?(s_player_solo==10?12u:1u<<(s_player_solo-8)):0;}
  }
- ym2612_set_output_mask(fm);psg_set_output_mask(psg);
+ audio_mixer_set_audition((int)s_player_open,fm|psg<<7);
  s2_cd_theme_audition(s_player_open?player_audible_track():S2_MUSIC_COUNT,s_player_open?s_player_solo:0,s_player_open&&s_player_stopped);
 }
 static int player_used(unsigned t)
-{return strcmp(s2_theme_ids[t],"ending")&&strcmp(s2_theme_ids[t],"hidden-palace");}
+{return strcmp(s2_theme_ids[t],"hidden-palace");}
 static void player_change(int direction)
 {
  do{s_player_track=(s_player_track+S2_MUSIC_COUNT+direction)%S2_MUSIC_COUNT;}while(!player_used(s_player_track));
@@ -352,6 +353,9 @@ int s2_options_hook(uint32_t pc)
         } else {
             s_departing=1;
             s_notice = NOTICE_NONE;
+            /* The menu enables Level Select. Only the native Sound Test
+             * cheat enables the separate pause shortcuts. */
+            if(s_cursor==LEVEL_ROW) g_ram[0xFFD0]=1;
             g_ram[0xF600] = s_cursor==LEVEL_ROW?0x28:4;
         }
         return 1;
