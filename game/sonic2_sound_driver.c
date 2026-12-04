@@ -35,7 +35,7 @@ static char settings_file[1200], error[256];
 
 int s2_sound_available(void)
 {
-#if defined(S2_CLONE_ASSETS_FROM_ROM) && !defined(GENESIS_Z80_RECOMP)
+#if defined(S2_CLONE_ASSETS_FROM_ROM)
     return 1;
 #else
     return 0;
@@ -146,7 +146,7 @@ const char *s2_sound_error(void) { return error; }
 int s2_sound_select(int enabled)
 {
     if(enabled && !s2_sound_available()) {
-        snprintf(error,sizeof error,"This build does not include Clone Driver with the standard Z80 backend.");return 0;
+        snprintf(error,sizeof error,"Clone Driver is unavailable in this build.");return 0;
     }
 #ifdef SONIC2_MUSIC_DRIVER
     if(!enabled&&s2_themes_enabled()){snprintf(error,sizeof error,"Disable Music Customization sections before disabling Clone Driver.");return 0;}

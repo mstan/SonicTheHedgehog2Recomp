@@ -2,7 +2,7 @@
 
 The **Audio → Clone Driver + Mega PCM** mod replaces Sonic 2's Z80 SMPS
 sequencer with Clone Driver v2.8.0.1 on the recompiled 68000 and Mega PCM 2.1
-on the standard Z80 backend. It is experimental, disabled by default and
+on the shared native Z80 path. It is experimental, disabled by default and
 available for local play. Restart after changing the selection. Disable it
 and restart before entering netplay.
 
@@ -31,8 +31,9 @@ assembler receives a bounded software-only include tree. No upstream game
 music or sample files are fetched. `ON` makes preparation failures fatal;
 `OFF` builds without this optional driver. Unsupported build hosts can supply
 `SONIC_CLONE_DRIVER_ASSEMBLER` and `SONIC_CLONE_DRIVER_P2BIN`, or use the
-normal game build without this optional mod. The fixed-image Z80 recompiler
-backend cannot execute Mega PCM and refuses activation.
+normal game build without this optional mod. The shared engine compiles Mega
+PCM's uploaded program and startup copy alongside the original sound program.
+The normal native build supports both sound drivers; no backend change is needed.
 
 The adapter reads the original WRAM sound queue at `sndDriverInput`, including
 direct queue writes and pause commands. Converted tracks live in cartridge
