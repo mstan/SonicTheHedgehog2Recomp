@@ -441,7 +441,17 @@ coverage at that revision.
 
 ## License
 
-Releases ship under PolyForm Noncommercial 1.0.0 with permissive
+For this project's code covered by the [PolyForm Noncommercial License](LICENSE),
+[PERMISSIONS.md](PERMISSIONS.md) grants standing permission for voluntary
+donations, sponsorships, and advertising revenue, including support for broader
+development initiatives. Payment must not buy access to the software, games
+built with it, or their updates, features, or game content, including early access.
+
+Matthew Stanley has authority from the relevant copyright holders to grant
+these permissions for the project's PolyForm-covered code. Third-party
+components and code explicitly licensed under other terms retain those terms.
+
+Releases ship with permissive
 third-party components (ymfm BSD-3, superzazu z80 MIT, clowncommon
 ISC, SDL2 zlib) — see `segagenesisrecomp/LICENSING.md` and
 `THIRD-PARTY-LICENSES.md`. The AGPL clownmdemu core is used only by
