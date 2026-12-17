@@ -12,6 +12,7 @@
       "cover": "boxart.jpg",
       "debug_port": 4380,
       "sha256": true,
+      "compression": true,
       "sources": [
         "game/sonic2_spec.c",
         "game/sonic2_video.c",

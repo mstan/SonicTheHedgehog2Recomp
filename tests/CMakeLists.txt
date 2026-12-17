@@ -130,3 +130,12 @@ if(WIN32)
             "$<TARGET_FILE:SDL2::SDL2>" "$<TARGET_FILE_DIR:sonic2_music_test>" VERBATIM)
 endif()
 add_test(NAME sonic2_vgm_dac COMMAND sonic2_music_test --vgm-dac)
+
+# These utilities compile the same import code as the game.
+foreach(importer sonic2_sound_assets_test sonic2_sound_driver_test sonic2_mighty_test
+                 sonic2_save_preview sonic2_resources_test sonic2_music_test)
+    if(TARGET ${importer})
+        target_include_directories(${importer} PRIVATE "${RUNNER_ROOT}/include")
+        target_link_libraries(${importer} PRIVATE recomp-compression::static)
+    endif()
+endforeach()

@@ -351,7 +351,8 @@ cd SonicTheHedgehog2Recomp
 
 ROMs and generated C are not bundled; the runtime uses the clean-room backend.
 
-Install CMake 3.24+, Python 3.11+, Git, Ninja, and a C/C++ toolchain. Windows
+Install CMake 3.24+, Python 3.11+, Git, Ninja, stable Rust with Cargo, and a C/C++ toolchain.
+For MinGW, install the `x86_64-pc-windows-gnu` Rust target. Windows
 uses MinGW GCC/G++ and SDL2 from the same installation. Linux uses Clang or GCC,
 SDL2 and OpenGL development packages; macOS uses Apple Clang and SDL2.
 

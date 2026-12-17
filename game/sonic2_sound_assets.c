@@ -1,5 +1,6 @@
 #include "sonic2_sound_assets.h"
 #include "sha256.h"
+#include "genesis_compression.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,28 +28,7 @@ static unsigned le(const uint8_t *m,unsigned p) { return m[p]|(m[p+1]<<8); }
  * A reference can overlap its output; every read/write is checked. */
 static unsigned saxman(const uint8_t *in,size_t size,uint8_t *out,unsigned cap)
 {
-    size_t p=0;unsigned used=0;
-    while(p<size) {
-        unsigned flags=in[p++];
-        for(unsigned bit=0;bit<8 && p<size;bit++) {
-            unsigned a=in[p++];
-            if(flags&(1u<<bit)) { if(used==cap)return 0;out[used++]=(uint8_t)a; }
-            else {
-                /* The stock get-byte routine exits immediately at end of
-                 * stream, including a final incomplete reference token. */
-                if(p==size)return used;
-                unsigned b=in[p++],count=(b&15)+3;
-                int from=(int)((a|((b&240)<<4))+0x12)&4095;
-                from+=(int)(used&~4095u);if(from>(int)used)from-=4096;
-                if(count>cap-used)return 0;
-                while(count--) {
-                    if(from>=(int)used)return 0;
-                    out[used++]=from<0?0:out[from];++from;
-                }
-            }
-        }
-    }
-    return used;
+    return (unsigned)genesis_decode(RCC_SAXMAN,in,size,out,cap);
 }
 static int node(Convert *c,unsigned pc,unsigned kind)
 {
