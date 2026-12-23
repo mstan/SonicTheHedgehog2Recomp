@@ -1,7 +1,7 @@
 {
   "format": 1,
   "project": "SonicTheHedgehog2Recomp",
-  "version": "1.2.9",
+  "version": "1.3.0",
   "programs": [
     {
       "target": "SonicTheHedgehog2Recomp",
