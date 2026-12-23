@@ -766,6 +766,7 @@ static unsigned s_native_serial;
 static int s_native_pending;
 static void native_capture_objects(void);
 static void native_publish_sprites(void);
+static const SceneFrame *native_select_scene(const GVDP *v);
 
 static unsigned s_serial, s_scene_tick, s_spawned, s_pool_pressure;
 static int s_vs_other_lo,s_vs_other_hi;
@@ -2350,7 +2351,7 @@ static void capture_objects_into(SceneFrame *dst,int render_width,int read_only,
         for(unsigned o=0xE806;o<end;o+=6) {
             if(ram16(o)&0x8000)continue;
             int x=ram16(o+2),y=ram16(o+4);
-            if(!campaign && (x<left-16 || x>=left+render_width+16))continue;
+            if(!read_only && !campaign && (x<left-16 || x>=left+render_width+16))continue;
             unsigned fr=g_ram[o+1]?g_ram[o+1]:g_ram[0xFEA3];
             unsigned map=0x1736Au+(int16_t)scene_read16(0x1736Au+fr*2u);
             add_mapping(dst,keys,o<<16,map,0,0x26BC,0,x-cam,(int16_t)(y-cy),0,1);
@@ -2431,7 +2432,7 @@ static void capture_objects_into(SceneFrame *dst,int render_width,int read_only,
                     /* Cosmetic runoff must not change the native on-screen
                      * bit or AI activation when its drawing leaves the view. */
                     visible_horizontal=visible_x+radius>=left-cam && visible_x-radius<left-cam+render_width;
-                    if(!visible_horizontal && render_width<=320)continue;
+                    if(!read_only && !visible_horizontal && render_width<=320)continue;
                     if(flags&16){int h=g_ram[o+(multi?0x14:0x16)];visible_y=y+h>=0 && y-h<224;}
                     else {y=((y+128)&2047)-128;visible_y=y>=-32 && y<256;}
                     /* Native root bounds are approximate (a starpost reaches
@@ -2709,7 +2710,9 @@ int s2_video_hook(uint32_t pc)
     if(!demo && pc==0x17B84 && gameplay() && (enabled() || s_loader_active)) {spawn_scene();return 1;}
     if (!demo && competition() && s_loader_active && pc==0x17CCC) {spawn_scene();return 1;}
     if(!enabled()) {
-        if(s_interpolation_enabled) {
+        {
+            /* Pausing freezes the installed SAT. Retain a read-only native
+             * scene so changing aspect remains immediate even at 60 Hz. */
             if(pc==0x16604)native_capture_objects();
             if(pc==0x16712 || pc==0x1671A)native_publish_sprites();
         }
@@ -2843,8 +2846,12 @@ static void select_scene(const GVDP *v)
            (s_display_frame.scene==scene || title_handoff)) {
             s_display=&s_display_frame;++s_scene_holds;
         }
+        if(!s_display && scene==1)s_display=native_select_scene(v);
     }
-    if(s_interpolation_enabled && s_display && s_display!=&s_display_frame) {
+    if(s_interpolation_enabled && s_display==&s_native_display) {
+        memcpy(s_display_keys,s_native_display_keys,s_display->count*sizeof *s_display_keys);
+        s_display_key_serial=s_display->serial;
+    } else if(s_interpolation_enabled && s_display && s_display!=&s_display_frame) {
         unsigned slot=s_display->serial%3;s_display_key_serial=0;
         if(s_key_serial[slot]==s_display->serial) {
             memcpy(s_display_keys,s_key_history[slot],s_display->count*sizeof *s_display_keys);
