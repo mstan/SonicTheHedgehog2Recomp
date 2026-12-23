@@ -1072,12 +1072,22 @@ static int update_player(unsigned p, uint32_t entry)
          * loop roof and land between the invisible barriers on that ledge.
          * Limit only the additional jump's upward travel in this corridor
          * to the inside of the loop at the authored switch height. Native
-         * horizontal movement, falling and ordinary path switching continue. */
+         * horizontal movement, falling and ordinary path switching continue.
+         * An extra jump that returns to the outside approach must also leave
+         * the inside-loop plane; otherwise its left wall blocks re-entry. */
         if (kind(p)==S2_CHAR_SHADOW && word(0xFE10)==0x0700 &&
-            characters[p].shadow_air_used && (m.status&2) && m.vy<0 &&
+            characters[p].shadow_air_used && (m.status&2) &&
             m.x>=0x1400*65536 && m.x<0x1800*65536 && m.y<0x0220*65536) {
-            int32_t room=m.y>0x0130*65536?m.y-0x0130*65536:0;
-            if (-(int32_t)m.vy*256>room) m.vy=(int16_t)(-room/256);
+            if (m.vy<0) {
+                int32_t room=m.y>0x0130*65536?m.y-0x0130*65536:0;
+                if (-(int32_t)m.vy*256>room) m.vy=(int16_t)(-room/256);
+            }
+            if (m.x<0x1600*65536 && m.y>=0x0130*65536 &&
+                g_ram[object+0x3E]==0x0E && g_ram[object+0x3F]==0x0F) {
+                g_ram[object+0x3E]=0x0C;
+                g_ram[object+0x3F]=0x0D;
+                putword(object+2,word(object+2)&0x7FFF);
+            }
         }
         store_motion(object,&m);
         shadow_effects(p,object,&m);
