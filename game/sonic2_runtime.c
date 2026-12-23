@@ -1067,16 +1067,6 @@ static int update_player(unsigned p, uint32_t entry)
         shadow_contacts(object,&c);
         unsigned input=g_ram[0xF7CC]?0xF602:0xF604;
         s2_character_before(&characters[p],&m,g_ram[input],g_ram[input+1],&c);
-        /* Hill Top 1 has solid cliffs extending to the top of the authored
-         * map. An additional Shadow jump can otherwise reach negative Y,
-         * where the native terrain lookup wraps to the bottom chunk row. */
-        if(kind(p)==S2_CHAR_SHADOW && word(0xFE10)==0x0700 &&
-           characters[p].shadow_air_used && (m.status&2)) {
-            int32_t top=(int32_t)m.radius_y*65536;
-            if(m.y<top)m.y=top;
-            if(m.vy<0 && m.y+(int32_t)m.vy*256<top)
-                m.vy=(int16_t)((top-m.y)/256);
-        }
         store_motion(object,&m);
         shadow_effects(p,object,&m);
         g_ram[0xF604]=g_ram[0xF602]=characters[p].native_held;
@@ -1190,6 +1180,27 @@ static int update_player(unsigned p, uint32_t entry)
 }
 int s2_runtime_hook(uint32_t pc)
 {
+    if(pc==0x1FDE2 || pc==0x1FE58) {
+        /* HTZ1's upper loop exit is an X-axis path switch at $1680/$130.
+         * Obj03 marks a crossing before checking its vertical extent. The
+         * additional Shadow jump can cross above that extent, leaving the
+         * actor on the solid-cliff path with no way through the exit.
+         * Extend only the upper edge for this move and this switch. The
+         * native instructions still select the path and sprite priority
+         * for the actual direction of travel. */
+        unsigned o=g_cpu.A[0]&0xFFFF,player=g_cpu.A[1]&0xFFFF;
+        int16_t y=(int16_t)g_cpu.D[4];
+        if(word(0xFE10)==0x0700 && word(o+8)==0x1680 && word(o+12)==0x0130 &&
+           g_ram[o+0x28]==0x30 && y>=0 && y<(int16_t)g_cpu.D[2]) {
+            for(unsigned p=0;p<S2_MAX_PLAYERS;++p)
+                if(objects[p]==player && kind(p)==S2_CHAR_SHADOW &&
+                   characters[p].shadow_air_used && (g_ram[player+0x22]&2)) {
+                    g_cpu.D[2]=(g_cpu.D[2]&0xFFFF0000u)|(uint16_t)y;
+                    break;
+                }
+        }
+        return 0;
+    }
     if (pc==0x1E9B6 || pc==0x1EA5E) {
         /* OOZ1: the upper platform has a decorative side-solid row above
          * its real floor. Walking there probes into the decoration and
