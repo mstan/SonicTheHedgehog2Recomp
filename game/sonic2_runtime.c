@@ -1180,35 +1180,6 @@ static int update_player(unsigned p, uint32_t entry)
 }
 int s2_runtime_hook(uint32_t pc)
 {
-    if(pc==0x1FDE2 || pc==0x1FE58) {
-        /* HTZ1's loop exit at $1680/$130 has a limited vertical range.
-         * Shadow can jump above it and land on the inaccessible cliff.
-         * Keep the approach side solid above the authored opening, even
-         * after landing clears his extra-jump state. Obj03 marks crossings
-         * before checking height, so restore that mark when blocking one.
-         * Legal-height crossings still select the native path and priority. */
-        unsigned o=g_cpu.A[0]&0xFFFF,player=g_cpu.A[1]&0xFFFF;
-        int16_t y=(int16_t)g_cpu.D[4];
-        if(word(0xFE10)==0x0700 && word(o+8)==0x1680 && word(o+12)==0x0130 &&
-           g_ram[o+0x28]==0x30 && y<(int16_t)g_cpu.D[2]) {
-            for(unsigned p=0;p<S2_MAX_PLAYERS;++p)
-                if(objects[p]==player && kind(p)==S2_CHAR_SHADOW && g_ram[player+0x24]==2) {
-                    if(pc==0x1FDE2) {
-                        unsigned side=(g_cpu.A[2]-1)&0xFFFF;
-                        unsigned edge=0x1680-(unsigned)g_ram[player+0x17];
-                        putfixed(player+8,edge<<16);
-                        putword(player+0x10,0);
-                        putword(player+0x14,0);
-                        g_ram[side]=0;
-                    } else if(characters[p].shadow_air_used && (g_ram[player+0x22]&2)) {
-                        /* Allow a return toward the approach side. */
-                        g_cpu.D[2]=(g_cpu.D[2]&0xFFFF0000u)|(uint16_t)y;
-                    }
-                    break;
-                }
-        }
-        return 0;
-    }
     if (pc==0x1E9B6 || pc==0x1EA5E) {
         /* OOZ1: the upper platform has a decorative side-solid row above
          * its real floor. Walking there probes into the decoration and
