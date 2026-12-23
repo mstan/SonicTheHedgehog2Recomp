@@ -2824,9 +2824,12 @@ static void select_scene(const GVDP *v)
     for(unsigned n=0;n<4;++n) {
         const SceneFrame *p=n==3?&s_display_frame:&s_history[n];
         if(!p->serial)continue;
-        int matches=1;
-        for(unsigned k=0;k<640;++k)
-            if(p->sat[k]!=v->vram[(sat+k)&65535u]) {matches=0;break;}
+        int matches=game_video_sat_matches(p->sat,v->vram,sat,80);
+        if(p->scene==3) {
+            /* Native competition owns two separately displayed sprite lists. */
+            for(unsigned k=0;matches && k<640;++k)
+                if(p->sat[k]!=v->vram[(sat+k)&65535u])matches=0;
+        }
         if(matches) {
             int score=scene_scroll_distance(v,p);
             if(score<distance || (score==distance && (!s_display || p->serial>s_display->serial))) {
@@ -2842,11 +2845,11 @@ static void select_scene(const GVDP *v)
          * flashing the native centered HUD or dropping host-only rings. */
         int title_handoff=scene==1 && s_frame_card && s_display_frame.scene==0;
         int incoming_card=scene==0 && s_frame_card && s_display_frame.scene==0;
-        if((scene || incoming_card) && s_display_frame.serial &&
+        if(scene==1)s_display=native_select_scene(v);
+        if(!s_display && (scene || incoming_card) && s_display_frame.serial &&
            (s_display_frame.scene==scene || title_handoff)) {
             s_display=&s_display_frame;++s_scene_holds;
         }
-        if(!s_display && scene==1)s_display=native_select_scene(v);
     }
     if(s_interpolation_enabled && s_display==&s_native_display) {
         memcpy(s_display_keys,s_native_display_keys,s_display->count*sizeof *s_display_keys);
@@ -3674,9 +3677,7 @@ static const SceneFrame *native_select_scene(const GVDP *v)
     for(unsigned i=0;i<4;++i) {
         const SceneFrame *p=i==3?&s_native_display:&s_native_history[i];
         if(!p->serial)continue;
-        unsigned k=0;
-        for(;k<640 && p->sat[k]==v->vram[(sat+k)&65535u];++k){}
-        if(k==640) {
+        if(game_video_sat_matches(p->sat,v->vram,sat,80)) {
             int score=scene_scroll_distance(v,p);
             if(score<distance || (score==distance && (!best || p->serial>best->serial))) {
                 best=p;distance=score;
