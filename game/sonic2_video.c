@@ -8,6 +8,8 @@
 #include "sonic2_party.h"
 #include "sonic2_resources.h"
 #include "sonic2_shadow.h"
+#include "sonic2_super.h"
+#include "sonic2_character.h"
 #include "sonic2_ending_scenery.h"
 #if GENESIS_HAS_RECOMP_NET
 #include "netplay/genesis_netplay.h"
@@ -1303,10 +1305,8 @@ void s2_video_prepare_knuckles_items(void)
             }
             memcpy(patterns+0x7D4*32,amy_items->life,sizeof amy_items->life);
             for(unsigned t=0x7D4;t<0x7D8;++t)item_lines[t]=GVDP_EXT_SPRITE_FORCE|2;
-            if(!strcmp(s2_party.roster.character[0],"amy")) {
-                memcpy(patterns+0x5F4*32,amy_items->continue_icons,sizeof amy_items->continue_icons);
-                for(unsigned t=0x5F4;t<0x600;++t)item_lines[t]=GVDP_EXT_SPRITE_FORCE|2;
-            }
+            memcpy(patterns+0x5F4*32,amy_items->continue_icons,sizeof amy_items->continue_icons);
+            for(unsigned t=0x5F4;t<0x600;++t)item_lines[t]=GVDP_EXT_SPRITE_FORCE|2;
         }
         if(special)for(unsigned f=0;f<S2_SPECIAL_FRAMES;++f) {
             memcpy(patterns+f*S2_SPECIAL_TILES*32,special[f].tiles,S2_SPECIAL_TILES*32);
@@ -2410,7 +2410,7 @@ static void capture_objects_into(SceneFrame *dst,int render_width,int read_only,
             if (s2_runtime_knuckles_item(o)) flags|=0x100;
             if (s2_runtime_amy_item(o)) flags|=0x2000;
             if (s2_runtime_shadow_star(o)) flags|=0x200;
-            int x,y,anchor=0;
+            int x,y,anchor=0,effect_dx=0,effect_dy=0;
             if(space || multi) {
                 x=(int16_t)(ram16(o+8)-cam);
                 int visible_x=x;
@@ -2418,13 +2418,13 @@ static void capture_objects_into(SceneFrame *dst,int render_width,int read_only,
                     if(o==0xB000 || o==0xB040)x+=runoff[o==0xB040];
                     else if((g_ram[o]==5 || g_ram[o]==0x38 || g_ram[o]==0x35) &&
                             (ram16(o+0x3E)==0xB000 || ram16(o+0x3E)==0xB040))
-                        x+=runoff[ram16(o+0x3E)==0xB040];
+                        x+=(effect_dx=runoff[ram16(o+0x3E)==0xB040]);
                 }
                 y=(int16_t)(ram16(o+12)-cy);
                 if(!vs && (g_ram[o]==0x38 || g_ram[o]==0x35)) {
                     unsigned parent=ram16(o+0x3E),role=parent==0xB040;
                     if((parent==0xB000 || parent==0xB040) && s_runoff[role].active &&
-                       g_ram[parent+0x16]<19)y-=19-g_ram[parent+0x16];
+                       g_ram[parent+0x16]<19)y+=(effect_dy=g_ram[parent+0x16]-19);
                 }
                 int radius=g_ram[o+(multi?0xE:0x19)],visible_y=1,visible_horizontal=1;
                 if(!campaign && !vs) {
@@ -2525,7 +2525,10 @@ static void capture_objects_into(SceneFrame *dst,int render_width,int read_only,
                 unsigned count=g_ram[o+0xF];if(count>8)count=8;
                 for(unsigned n=0;n<count;++n) {
                     unsigned child=o+0x10+n*6;
-                    int sx=(int16_t)(ram16(child)-cam),sy=(int16_t)(ram16(child+2)-cy);
+                    /* Star sub-sprites are independent world positions. Move
+                     * each one with its root during the cosmetic stage runoff. */
+                    int sx=(int16_t)(ram16(child)-cam)+effect_dx;
+                    int sy=(int16_t)(ram16(child+2)-cy)+effect_dy;
                     if (!campaign) sy=((sy+128)&2047)-128;
                     add_mapping(dst,keys,(o<<16)|((n+1)<<12),map,g_ram[child+5],gfx,flags,sx,sy,0,0);
                 }
@@ -2835,7 +2838,8 @@ static void select_scene(const GVDP *v)
          * the completed scene until its replacement is ready, without
          * flashing the native centered HUD or dropping host-only rings. */
         int title_handoff=scene==1 && s_frame_card && s_display_frame.scene==0;
-        if(scene && s_display_frame.serial &&
+        int incoming_card=scene==0 && s_frame_card && s_display_frame.scene==0;
+        if((scene || incoming_card) && s_display_frame.serial &&
            (s_display_frame.scene==scene || title_handoff)) {
             s_display=&s_display_frame;++s_scene_holds;
         }
@@ -4248,7 +4252,15 @@ int s2_video_knuckles_hud_pixel(const GVDP *v,unsigned attr,int x,int y,uint32_t
     const uint16_t *palette=a?(wet?a->water_palette[zone==15]:a->palette):
         wet && bank->water_palette_count?(zone==15 && bank->water_palette_count>1?
             bank->water_palette_alt:bank->water_palette):bank->palette;
-    *color=genesis_dac_cram_to_argb(s2_video_donor_color(palette[ink]),GENESIS_DAC_NORMAL);
+    uint16_t shade=palette[ink];
+    if(a && offset<4 && !competition() && g_ram[0xF65F]) {
+        /* The KiS2 icon's three fur shades use different indices than
+         * S3&K's body palette. Keep the HUD's font and digits unchanged. */
+        static const uint8_t body_index[16]={0,0,4,3,0,2};
+        shade=s2_super_color(S2_CHAR_KNUCKLES,body_index[ink],shade,
+            g_ram[0xF65F],ram16(0xF65C),s2_resource_bank(S2_RESOURCE_SK));
+    }
+    *color=genesis_dac_cram_to_argb(s2_video_donor_color(shade),GENESIS_DAC_NORMAL);
     return 1;
 }
 extern void s2_options_overlay(const GVDP *, int, uint32_t *, int);

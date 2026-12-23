@@ -229,6 +229,15 @@ int s2_megamix_item_art_decode(const uint8_t *r,size_t size,unsigned shadow,S2It
     size_t at=shadow?0x3BAF4:0x3B9EE;
     if ((be16(r+at)&0x7FFF)!=12 ||
         !s2_nemesis_decode(r+at,size-at,candidate.life,sizeof candidate.life)) return 0;
+    /* v3's Continue loader selects the same two 2x3 mini-character
+     * poses at tile offsets $12 and $18 in each 30-tile atlas.
+     * The original selector loads Mighty at $3EDB0 and Shadow at $3F000.
+     * S2's result counter needs just those final twelve tiles. */
+    uint8_t mini[30*32];
+    at=shadow?0x3F000:0x3EDB0;
+    if ((be16(r+at)&0x7FFF)!=30 ||
+        !s2_nemesis_decode(r+at,size-at,mini,sizeof mini)) return 0;
+    memcpy(candidate.continue_icons,mini+18*32,sizeof candidate.continue_icons);
     uint8_t sign[58*32];at=shadow?0x3DD88:0x3D8F2;
     if ((be16(r+at)&0x7FFF)!=58 || !s2_nemesis_decode(r+at,size-at,sign,sizeof sign)) return 0;
     /* v3 PLC $24/$25 uses the same48x32 face and rotating pieces as S2,

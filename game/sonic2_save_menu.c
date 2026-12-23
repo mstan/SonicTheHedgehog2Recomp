@@ -194,7 +194,7 @@ static void bind_portrait(void)
                     const S2ItemArt *items=s2_resource_primary_items();
                     if(items) {
                         view.counter_life=items->life;view.counter_palette=bank->palette;
-                        if(!strcmp(id,"amy"))view.counter_continue=items->continue_icons;
+                        view.counter_continue=items->continue_icons;
                     }
                 }
             }

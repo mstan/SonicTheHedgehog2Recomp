@@ -52,7 +52,8 @@ void s2_shadow_before(S2CharacterState *s,S2Motion *m,const S2Contacts *c)
     if (s->shadow_chaos) {
         if (magnitude(m->inertia)<0xC00) m->inertia=(int16_t)(facing(m)*0xC00);
     }
-    if (!(m->status&AIR) && (s->pressed&A) && c->wall>=0 && !(m->status&PUSH)) {
+    if (!(m->status&AIR) && (s->pressed&A) && !(s->held&DOWN) &&
+        m->animation!=9 && c->wall>=0 && !(m->status&PUSH)) {
         s->native_pressed&=~BC;
         if (m->super || (m->rings>=5 && !(m->status&ROLL))) {
             if (!m->super) m->rings-=5;
@@ -117,17 +118,21 @@ void s2_shadow_after_collision(S2CharacterState *s,int16_t before_x,int16_t afte
     s->shadow_target=s->shadow_target_age=s->shadow_chain=0;
     s->special=DOUBLE_JUMP;
 }
-void s2_shadow_animate(S2CharacterState *s,S2Motion *m,const S2DonorBank *b)
+void s2_megamix_animate(S2CharacterState *s,S2Motion *m,const S2DonorBank *b)
 {
     if (!b || b->animation_count<38) return;
-    /* Sonic 2's Hang2 is a vine grip. The donor's script at that index
-     * shows an idle gesture, so both host grips use the donor Hang script. */
+    /* Sonic 2's Hang2 is a vertical vine grip. Megamix's Hang script
+     * uses a horizontal body pose; its $13 script uses the raised arm
+     * and dangling legs for the vertical grip. */
     static const uint8_t translation[34]={0,1,2,3,4,5,6,7,8,0x1F,5,0,6,0xD,0xE,0xF,
-        0x10,0x11,0x12,0x13,0x11,0x15,0x16,0x17,0x18,0x1A,0x1A,0x1B,0x1C,6,6,0x23,5,5};
+        0x10,0x11,0x12,0x13,0x13,0x15,0x16,0x17,0x18,0x1A,0x1A,0x1B,0x1C,6,6,0x23,5,5};
     unsigned source=m->animation<34?translation[m->animation]:5;
-    unsigned free_air=(m->status&6)==AIR && m->animation<=1;
+    unsigned shadow=s->kind==S2_CHAR_SHADOW;
+    unsigned free_air=shadow && (m->status&6)==AIR && m->animation<=1;
     if (free_air) source=m->vy<0?0x25:0x24;
-    unsigned super=m->super && b->super_animation_count==38;
+    /* Megamix's original dispatcher uses normal scripts for Mighty even
+     * while Super. Shadow has a separate Super animation bank. */
+    unsigned super=shadow && m->super && b->super_animation_count==38;
     unsigned was_free_air=s->source_animation==0x24 || s->source_animation==0x25;
     if (s->animation!=m->animation || s->shadow_super!=super ||
         ((free_air || was_free_air) && s->source_animation!=source)) {

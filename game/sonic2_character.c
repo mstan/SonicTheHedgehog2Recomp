@@ -149,7 +149,9 @@ static void knuckles_before(S2CharacterState *s, S2Motion *m, const S2Contacts *
         m->jumping=0; m->animation=0;
     }
     if (!(m->status&AIR) && s->special!=S2_SK_SLIDE && s->special!=S2_SK_LEDGE) s->special=S2_SK_NORMAL;
-    s->jump_adjustment=(m->status&WATER)?0:0x80; /* stock normal Knuckles jump $600 */
+    /* KiS2 $316460 uses $600 on land and $300 underwater in the
+     * main game, regardless of the Super flag at $FE19. */
+    s->jump_adjustment=(m->status&WATER)?0x80:(m->super?0x200:0x80);
     if (s->special==S2_SK_NORMAL && (m->status&AIR) && m->jumping &&
         m->vy>=((m->status&WATER)?-0x200:-0x400) && (s->pressed&JUMP)) {
         s->special=S2_SK_GLIDE; s->turn=(m->status&FACE)?0x80:0;
@@ -348,7 +350,9 @@ int s2_character_attacking(const S2CharacterState *s, const S2Motion *m)
 void s2_character_animate(S2CharacterState *s, S2Motion *m, const S2DonorBank *bank)
 {
     if (!bank || !bank->animation_count) return;
-    if (s->kind==S2_CHAR_SHADOW) { s2_shadow_animate(s,m,bank); return; }
+    if (s->kind==S2_CHAR_SHADOW || s->kind==S2_CHAR_MIGHTY) {
+        s2_megamix_animate(s,m,bank); return;
+    }
     if (s->kind==S2_CHAR_KNUCKLES && s->special>=S2_SK_GLIDE && s->special!=S2_SK_FALL) {
         if (s->special==S2_SK_GLIDE) {
             static const uint8_t turn[]={0xC0,0xC1,0xC2,0xC3,0xC4,0xC3,0xC2,0xC1};

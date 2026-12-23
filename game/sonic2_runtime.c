@@ -224,6 +224,15 @@ static void store_motion(unsigned o, const S2Motion *m)
     g_ram[o+0x1C]=m->animation; g_ram[o+0x1A]=m->frame; g_ram[o+0x3C]=m->jumping;
     putword(o+0x2E,m->move_lock);
 }
+static int mighty_visual_animation(unsigned animation,unsigned status,int super)
+{
+    /* All four host balance variants use Mighty's original two-pose loop. */
+    if(animation==6 || animation==0xC || animation==0x1D || animation==0x1E)
+        return 6;
+    if(super && (animation==5 || (animation<=1 && !(status&2))))
+        return (int)animation;
+    return -1;
+}
 static M68KState native_helper(uint32_t pc)
 {
     /* A real, balanced synthetic return slot for native helpers. Their nested
@@ -1058,6 +1067,16 @@ static int update_player(unsigned p, uint32_t entry)
         shadow_contacts(object,&c);
         unsigned input=g_ram[0xF7CC]?0xF602:0xF604;
         s2_character_before(&characters[p],&m,g_ram[input],g_ram[input+1],&c);
+        /* Hill Top 1 has solid cliffs extending to the top of the authored
+         * map. An additional Shadow jump can otherwise reach negative Y,
+         * where the native terrain lookup wraps to the bottom chunk row. */
+        if(kind(p)==S2_CHAR_SHADOW && word(0xFE10)==0x0700 &&
+           characters[p].shadow_air_used && (m.status&2)) {
+            int32_t top=(int32_t)m.radius_y*65536;
+            if(m.y<top)m.y=top;
+            if(m.vy<0 && m.y+(int32_t)m.vy*256<top)
+                m.vy=(int16_t)((top-m.y)/256);
+        }
         store_motion(object,&m);
         shadow_effects(p,object,&m);
         g_ram[0xF604]=g_ram[0xF602]=characters[p].native_held;
@@ -1685,6 +1704,17 @@ int s2_runtime_hook(uint32_t pc)
         return 1;
     }
     if (pc==0x1B848 && inside_player && kind((unsigned)actor)==S2_CHAR_MIGHTY) return 1;
+    if(pc==0x1B350 && inside_player && kind((unsigned)actor)==S2_CHAR_MIGHTY) {
+        /* Advance the selected donor poses without changing Sonic's native
+         * animation, physics or object state. The original routine still runs. */
+        S2Motion visual=motion(g_cpu.A[0]&0xFFFF);
+        int animation=mighty_visual_animation(visual.animation,visual.status,visual.super);
+        if(animation>=0) {
+            visual.animation=(uint8_t)animation;
+            s2_character_animate(&characters[actor],&visual,bank((unsigned)actor));
+        } else characters[actor].animation=~0u;
+        return 0;
+    }
     if (!inside_player || !imported()) return 0;
     unsigned o=g_cpu.A[0]&0xFFFF;
     if(pc==0x1A92E && kind(actor)==S2_CHAR_KNUCKLES && !word(0xFFF0)) {
@@ -1828,6 +1858,14 @@ void s2_runtime_capture(void)
         s->x=(int16_t)display_x; s->y=(int16_t)word(o+12); s->art=word(o+2);
         s->frame=g_ram[o+0x1A]; s->visible=displayed[p];
         s->flip=kind(p)==S2_CHAR_AMY || kind(p)==S2_CHAR_KNUCKLES || kind(p)==S2_CHAR_SHADOW?characters[p].render_flip:g_ram[o+1]&3;
+        if(kind(p)==S2_CHAR_MIGHTY) {
+            int animation=mighty_visual_animation(g_ram[o+0x1C],g_ram[o+0x22],
+                !p && !word(0xFFD8) && g_ram[0xFE19]);
+            if(animation>=0 && characters[p].animation==(unsigned)animation) {
+                s->frame=characters[p].frame;
+                s->flip=characters[p].render_flip;
+            } else s->frame=(uint8_t)s2_mighty_frame(s->frame);
+        }
         s->wet=!!(g_ram[o+0x22]&64);
         if(p && !word(0xFFD8) && kind(p)==S2_CHAR_KNUCKLES &&
            companion_cpu[p][6]==0 && companion_cpu[p][7]==4) {
@@ -2072,7 +2110,6 @@ static void runtime_overlay_frame(const GVDP *v,int line,uint32_t *out,int width
         const S2DonorBank *b=bank(p); unsigned frame=s->frame;
         unsigned actor_kind=kind(p);
         int shadow=actor_kind==S2_CHAR_SHADOW;
-        if (actor_kind==S2_CHAR_MIGHTY) frame=s2_mighty_frame(frame);
         unsigned zone=picture->world[0xFE10];
         /* Native H-int split, including a partly submerged body. The physics
          * underwater flag describes the center, not the current scanline. */
