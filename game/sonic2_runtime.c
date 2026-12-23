@@ -1067,6 +1067,18 @@ static int update_player(unsigned p, uint32_t entry)
         shadow_contacts(object,&c);
         unsigned input=g_ram[0xF7CC]?0xF602:0xF604;
         s2_character_before(&characters[p],&m,g_ram[input],g_ram[input+1],&c);
+        /* Hill Top 1's upper loop overlaps an inaccessible ledge beyond the
+         * path switch at $1680/$130. Shadow's second jump can clear the
+         * loop roof and land between the invisible barriers on that ledge.
+         * Limit only the additional jump's upward travel in this corridor
+         * to the inside of the loop at the authored switch height. Native
+         * horizontal movement, falling and ordinary path switching continue. */
+        if (kind(p)==S2_CHAR_SHADOW && word(0xFE10)==0x0700 &&
+            characters[p].shadow_air_used && (m.status&2) && m.vy<0 &&
+            m.x>=0x1400*65536 && m.x<0x1800*65536 && m.y<0x0220*65536) {
+            int32_t room=m.y>0x0130*65536?m.y-0x0130*65536:0;
+            if (-(int32_t)m.vy*256>room) m.vy=(int16_t)(-room/256);
+        }
         store_motion(object,&m);
         shadow_effects(p,object,&m);
         g_ram[0xF604]=g_ram[0xF602]=characters[p].native_held;
