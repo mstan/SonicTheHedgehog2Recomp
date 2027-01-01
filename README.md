@@ -314,7 +314,7 @@ interlace_display=raw
 This repo owns Sonic 2's implementation: characters/AI, campaign and quickstate
 adapters, menu/image decoders, ROM configuration, disassembly, annotations and
 game tests. Only reusable framework code comes from the pinned
-[segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) submodule:
+[segagenesisrecomp](https://github.com/RetroPortingToolKit/segagenesisrecomp) submodule:
 
 ```
 SonicTheHedgehog2Recomp/                ← this repo
@@ -382,14 +382,14 @@ Run Linux packaging on a Linux build host with `--platform linux --format appima
 and an `.AppImage` output name. Packaging refuses quick and LLE trees and never
 includes the ROM. It builds the declared native sound importer from source;
 players do not need Python. Build hosts install the engine's
-[release requirements](https://github.com/mstan/segagenesisrecomp/blob/master/tools/release/requirements.txt); `--tools-python /path/to/build-python` selects
+[release requirements](https://github.com/RetroPortingToolKit/segagenesisrecomp/blob/master/tools/release/requirements.txt); `--tools-python /path/to/build-python` selects
 an interpreter containing those dependencies.
 
 Custom VGM playback uses a replaceable Game_Music_Emu library. Release source
 must pin the owned fork revision that routes PCM/DAC writes through Nuked
 YM2612 channel 6, including its enable, stereo and mute controls. A local source
 override is for development qualification. See the shared
-[build and packaging guide](https://github.com/mstan/segagenesisrecomp/blob/master/docs/BUILDING.md).
+[build and packaging guide](https://github.com/RetroPortingToolKit/segagenesisrecomp/blob/master/docs/BUILDING.md).
 
 ## Audio & video enhancements (opt-in)
 
