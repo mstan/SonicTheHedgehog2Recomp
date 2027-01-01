@@ -1,4 +1,5 @@
-#ifdef SONIC2_MUSIC_CUSTOMIZATION
+/* The music provider saves to a path initialized only by the music driver. */
+#if defined(SONIC2_MUSIC_CUSTOMIZATION) && defined(SONIC2_MUSIC_DRIVER)
 #include "sonic2_music.h"
 #else
 #define s2_music_mods(provider) (provider)
@@ -282,7 +283,7 @@ const RecompLauncherCModProvider *s2_mods(const RecompLauncherCModProvider *comm
     p.feature_resource_count = resource_count; p.feature_resource_get = resource_get; p.feature_resource_set_path = resource_set;
     p.commit = commit; p.commit_netplay = commit_netplay; p.last_error = last_error;
     p.archive_extension = ".genmod"; p.archive_description = "GenesisRecomp mod package";
-    return s2_music_mods(s2_sound_mods(&p));
+    return s2_sound_available() ? s2_music_mods(s2_sound_mods(&p)) : &p;
 }
 #else
 const struct RecompLauncherCModProvider *s2_mods(const struct RecompLauncherCModProvider *common) { return s2_music_mods(s2_sound_mods(common)); }
